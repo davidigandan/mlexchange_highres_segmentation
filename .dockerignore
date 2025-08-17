@@ -2,3 +2,5 @@
 .git
 .gitignore
 *-env/
+dev-dir/
+tiff-array-viewer.py
