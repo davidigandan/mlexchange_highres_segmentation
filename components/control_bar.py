@@ -58,6 +58,28 @@ def layout():
                     value=["data-select", "image-transformations", "annotations"],
                     children=[
                         _accordion_item(
+                            "Mode Selector",
+                            "majesticons:data-line",
+                            "mode-select",
+                            id="mode-selection-controls",
+                            children=[
+                                dmc.Space(h=5),
+                                ControlItem(
+                                    "Mode Selector",
+                                    "mode-selector",
+                                    dmc.Switch(
+                                        id="mode-selector-switch",
+                                        offLabel="Volseg",
+                                        onLabel="Normal",
+                                        radius="xl",
+                                        size="xl",
+                                        checked=True,
+                                    ),
+                                ),
+                                dcc.Store(id="current-mode", data="normal")
+                            ],
+                        ),
+                        _accordion_item(
                             "Data selection",
                             "majesticons:data-line",
                             "data-select",

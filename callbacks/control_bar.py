@@ -39,6 +39,15 @@ USER_NAME = os.getenv("USER_NAME", "user1")
 if not os.path.exists(EXPORT_FILE_PATH):
     open(EXPORT_FILE_PATH, "w").close()
 
+@callback(
+    Output("current-mode", "data"),
+    Output("debug-mode-output", "children"),
+    Input("mode-selector-switch", "checked"),
+)
+def update_mode(checked):
+    mode = "normal" if checked else "volseg"
+    return mode, f"Current mode: {mode}"
+
 
 @callback(
     Output("current-class-selection", "data", allow_duplicate=True),
@@ -1020,3 +1029,5 @@ def validate_dilation_array(dilation_array):
     except ValueError:
         # If there's any error in parsing or validation, return False
         return "Provide a list of ints for dilation"
+
+
