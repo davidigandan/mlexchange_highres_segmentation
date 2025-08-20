@@ -41,12 +41,31 @@ if not os.path.exists(EXPORT_FILE_PATH):
 
 @callback(
     Output("current-mode", "data"),
-    Output("debug-mode-output", "children"),
+    Output("mode-selector-switch", "styles"),
     Input("mode-selector-switch", "checked"),
 )
 def update_mode(checked):
-    mode = "normal" if checked else "volseg"
-    return mode, f"Current mode: {mode}"
+    mode = "normal" if checked else "Volseg"
+    styles = {
+        "track": {
+            "backgroundColor": "rgb(34, 139, 230)" if checked else "rgb(255, 215, 0)",  # gold-yellow
+        }
+    }
+    return mode, styles
+
+@callback(
+    Output("model-list", "data"),
+    Output("model-list", "value"),
+    Input("current-mode", "data"),
+)
+def update_model_list(mode):
+    print("f[DEBUG] Current mode: {mode}")
+    options = models.models_by_mode.get(mode,[])
+    select_data = [{"label":m, "value":m} for m in options]
+    default_value = options[0] if options else None
+    return select_data, default_value
+
+
 
 
 @callback(

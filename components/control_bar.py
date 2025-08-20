@@ -74,6 +74,9 @@ def layout():
                                         radius="xl",
                                         size="xl",
                                         checked=True,
+                                        color="rgb(34, 139, 230)",
+                                        styles={
+                                        }
                                     ),
                                 ),
                                 dcc.Store(id="current-mode", data="normal")

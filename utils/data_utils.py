@@ -359,14 +359,28 @@ tiled_results = TiledDataLoader(
 class Models:
     def __init__(self, modelfile_path="./assets/models.json"):
         self.path = modelfile_path
-        f = open(self.path)
+        with open(self.path) as f:
+            contents = json.load(f)["contents"]
 
-        contents = json.load(f)["contents"]
-        self.modelname_list = [content["model_name"] for content in contents]
-        self.models = {}
+        self.modelname_list = [c["model_name"] for c in contents] # All of the possible models
+        self.models = {} # For each content in contents, key is model_name, value is content
+        self.models_by_mode = {} # For each content in contents, key is mode, value is the list model names
 
-        for i, n in enumerate(self.modelname_list):
-            self.models[n] = contents[i]
+        for content in contents:
+            name = content["model_name"]
+            mode = content.get("mode", "normal") # default to normal if mode not declared in json
+
+            self.models[name] = content
+            self.models_by_mode.setdefault(mode,[]).append(name)
+        # ------------------------------------------------------------------------------------
+        # f = open(self.path)
+
+        # contents = json.load(f)["contents"]
+        # self.modelname_list = [content["model_name"] for content in contents]
+        # self.models = {}
+
+        # for i, n in enumerate(self.modelname_list):
+        #     self.models[n] = contents[i]
 
     def __getitem__(self, key):
         try:
