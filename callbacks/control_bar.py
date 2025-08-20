@@ -42,6 +42,8 @@ if not os.path.exists(EXPORT_FILE_PATH):
 @callback(
     Output("current-mode", "data"),
     Output("mode-selector-switch", "styles"),
+    Output("model-info-img", "src"),
+    Output("reference", "href"),
     Input("mode-selector-switch", "checked"),
 )
 def update_mode(checked):
@@ -51,7 +53,9 @@ def update_mode(checked):
             "backgroundColor": "rgb(34, 139, 230)" if checked else "rgb(255, 215, 0)",  # gold-yellow
         }
     }
-    return mode, styles
+    image= "/assets/dlsia.png" if checked else "/assets/volseg.png"
+    link= "https://dlsia.readthedocs.io/en/latest/" if checked else "https://confluence.diamond.ac.uk/display/DIAD/Volume+Segmantics+User+Guide"
+    return mode, styles,image,link
 
 @callback(
     Output("model-list", "data"),

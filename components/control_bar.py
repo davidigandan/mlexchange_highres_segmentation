@@ -637,11 +637,12 @@ def layout():
                                     "model-info",
                                     dmc.Anchor(
                                         dmc.Image(
+                                            id="model-info-img",
                                             src="/assets/dlsia.png",
                                             alt="dlsia-logo",
                                             width=150,
                                         ),
-                                        id="dlsia-reference",
+                                        id="reference",
                                         href="https://dlsia.readthedocs.io/en/latest/",
                                         target="_blank",
                                         size="sm",
