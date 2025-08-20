@@ -1,6 +1,286 @@
 {
     "contents": [
         {
+            "model_name": "Volseg",
+            "version":"0.0.1",
+            "type": "supervised",
+            "user": "mlexchange team",
+            "uri": "localhost/test-wrapper:latest",
+            "application": [
+                "segmentation"
+            ],
+            "description": "U_Nets in Volseg for image segmentation",
+            "gui_parameters": [
+                {
+                    "type": "dropdown",
+                    "name": "model_type",
+                    "title": "Model Type",
+                    "param_key": "model.type",
+                    "value": "U_Net",
+                    "comp_group": "train_model",
+                    "data": [
+                        {
+                            "label":"U_Net",
+                            "value":"U_Net"
+                        }
+                    ]
+                },
+                {
+                    "type": "dropdown",
+                    "name": "model_encoder_name",
+                    "title": "Model Encoder Name",
+                    "param_key": "model.encoder_name",
+                    "value": "tu-convnextv2_base",
+                    "comp_group": "train_model",
+                    "data":[
+                        {
+                            "label": "tu-convnextv2_base",
+                            "value": "tu-convnextv2_base"
+                        }
+                    ]
+                },
+                {
+                    "type": "dropdown",
+                    "name": "model_encoder_weights",
+                    "title": "Model Encoder Weigths",
+                    "param_key": "model.encoder_weights",
+                    "value": "imagenet",
+                    "comp_group": "train_model",
+                    "description": "Which pre-trained weights should be used to initialise the encoder for transfer learning",
+                    "data":[
+                        {
+                            "label": "imagenet",
+                            "value": "imagenet"
+                        }
+                    ]
+                },
+                {
+                    "type": "bool",
+                    "name": "clip_data",
+                    "title": "Clip Data",
+                    "param_key": "clip_data",
+                    "comp_group": "train_model",
+                    "checked": true
+                },
+
+                {
+                    "type": "int",
+                    "name": "st_dev_factor",
+                    "title": "Clip Standard Deviation Factor",
+                    "param_key": "st_dev_factor",
+                    "value": "2.575",
+                    "comp_group": "train_model"
+                },
+
+                {
+                    "type": "dropdown",
+                    "name": "training_axes",
+                    "title": "Training Axes",
+                    "param_key": "training_axes",
+                    "value": "All",
+                    "comp_group": "train_model",
+                    "data": [
+                        {
+                            "label":"X",
+                            "value":"X"
+                        },
+                        {                            
+                            "label":"Y",
+                            "value":"Y"
+                        },
+                        {
+                            "label":"Z",
+                            "value":"Z"
+                        },
+                        {
+                            "label":"All",
+                            "value":"All"
+                        }
+                    ]
+                },
+
+                {
+                    "type": "bool",
+                    "name": "downsample",
+                    "title": "Downsample",
+                    "param_key": "downsample",
+                    "comp_group": "train_model",
+                    "checked": false
+                },
+                {
+                    "type": "slider",
+                    "name": "training_set_proportion",
+                    "title": "Training Set Proportion %",
+                    "param_key": "training_set_proportion",
+                    "min": 0,
+                    "max": 1,
+                    "step": 0.05,
+                    "value": 0.2,
+                    "precision": 2,
+                    "marks": [
+                        {
+                            "value": 0,
+                            "label": "0%"
+                        },
+                        {
+                            "value": 0.5,
+                            "label": "50%"
+                        },
+                        {
+                            "value": 1,
+                            "label": "100%"
+                        }
+                    ],
+                    "comp_group": "train_model"
+                },
+                {
+                    "type": "int",
+                    "name": "number_of_cycles_frozen",
+                    "title": "Number of Cycles Frozen",
+                    "param_key": "number_of_cycles_frozen",
+                    "comp_group": "train_model",
+                    "value":8
+                },
+                {
+                    "type": "int",
+                    "name": "number_of_cycles_unfrozen",
+                    "title": "Number of Cycles Unfrozen",
+                    "param_key": "number_of_cycles_unfrozen",
+                    "comp_group": "train_model",
+                    "value": 5
+                },            
+                {
+                    "type": "int",
+                    "name": "patience",
+                    "title": "Patience",
+                    "param_key": "patience",
+                    "comp_group": "train_model",
+                    "value": 4
+                },
+                {
+                    "type": "dropdown",
+                    "name": "loss_criterion",
+                    "title": "Loss Criterion",
+                    "param_key": "loss_criterion",
+                    "comp_group": "train_model",
+                    "value": "DiceLoss",
+                    "data": [
+                        {
+                            "label": "BCEDiceLoss",
+                            "value": "BCEDiceLoss"
+                        },
+                        {
+                            "label": "BCELoss",
+                            "value": "BCELoss"
+                        },
+                        {
+                            "label": "DiceLoss",
+                            "value": "DiceLoss"
+                        },
+                        {
+    
+                            "label": "GeneralizedDiceLoss",
+                            "value": "GeneralizedDiceLoss"
+                        },
+                        {
+                            "label": "CrossEntropyLoss",
+                            "value": "CrossEntropyLoss"
+                        }
+                    ]
+
+                },
+
+                {
+                    "type": "slider",
+                    "name": "alpha",
+                    "title": "Alpha %",
+                    "param_key": "alpha",
+                    "min": 0,
+                    "max": 1,
+                    "step": 0.05,
+                    "value": 0.5,
+                    "precision": 2,
+                    "marks": [
+                        {
+                            "value": 0,
+                            "label": "0%"
+                        },
+                        {
+                            "value": 0.5,
+                            "label": "50%"
+                        },
+                        {
+                            "value": 1,
+                            "label": "100%"
+                        }
+                    ],
+                    "comp_group": "train_model"
+                },
+                
+                {
+                    "type": "slider",
+                    "name": "beta",
+                    "title": "Beta %",
+                    "param_key": "beta",
+                    "min": 0,
+                    "max": 1,
+                    "step": 0.05,
+                    "value": 0.5,
+                    "precision": 2,
+                    "marks": [
+                        {
+                            "value": 0,
+                            "label": "0%"
+                        },
+                        {
+                            "value": 0.5,
+                            "label": "50%"
+                        },
+                        {
+                            "value": 1,
+                            "label": "100%"
+                        }
+                    ],
+                    "comp_group": "train_model"
+                },
+
+                {
+                    "type": "dropdown",
+                    "name": "eval_metric",
+                    "title": "Evaluation Metric",
+                    "param_key": "eval_metric",
+                    "value": "DiceCoefficient",
+                    "comp_group": "train_model",
+                    "data": [
+                        {
+                            "label":"MeanIOU",
+                            "value":"MeanIOU"
+                        },
+                        {                            
+                            "label":"DiceCoefficient",
+                            "value":"DiceCoefficient"
+                        }
+                    ]
+                },
+
+                {
+                    "type": "int",
+                    "name": "pct_lr_inc",
+                    "title": "Percentage Learning Rate Increase",
+                    "param_key": "pct_lr_inc",
+                    "value": 0.3,
+                    "comp_group": "train_model"
+                }
+                
+            ],
+            "cmd":[
+                "python3 volseg_interface.py train",
+                "python3 volseg_interface.py segment"
+            ],
+            "reference": "https://confluence.diamond.ac.uk/display/DIAD/Volume+Segmantics+User+Guide"
+        },
+        
+        {
             "model_name": "DLSIA MSDNet",
             "version": "0.0.1",
             "type": "supervised",

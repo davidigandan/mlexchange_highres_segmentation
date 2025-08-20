@@ -948,7 +948,7 @@ def update_current_annotated_slices_values(all_classes):
 
 @callback(
     Output("model-parameters", "children"),
-    Input("model-list", "value"),
+    Input("model-list", "value")
 )
 def update_model_parameters(model_name):
     model = models[model_name]
