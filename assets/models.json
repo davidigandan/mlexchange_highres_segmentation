@@ -2,6 +2,7 @@
     "contents": [
         {
             "model_name": "Volseg",
+            "mode": "Volseg",
             "version":"0.0.1",
             "type": "supervised",
             "user": "mlexchange team",
