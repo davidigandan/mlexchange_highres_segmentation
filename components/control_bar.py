@@ -59,7 +59,7 @@ def layout():
                     children=[
                         _accordion_item(
                             "Mode Selector",
-                            "assets/mode-selector-button.png",
+                            "majesticons:data-line",
                             "mode-select",
                             id="mode-selection-controls",
                             children=[
