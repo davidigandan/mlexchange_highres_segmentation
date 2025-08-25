@@ -89,7 +89,7 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
             ),
             dmc.Modal(
                 id={"type": "edit-annotation-subvolume-modal", "subvolume_id": subvolume_id},
-                title="Edit a Custom AnnotationSubvolume",
+                title="Edit a Custom Annotation Subvolume",
                 children=[
                     html.Div(
                         [

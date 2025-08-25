@@ -541,7 +541,7 @@ def layout():
                                             style={
                                                 "width": "100%",
                                             },
-                                            className="add-subvolume-btn",
+                                            className="add-class-btn",
                                         ),
                                         dcc.Store(
                                             id="current-subvolume-selection", 
@@ -568,6 +568,14 @@ def layout():
                                                         dmc.TextInput(
                                                             id="annotation-subvolume-label",
                                                             placeholder="Subvolume label...",
+                                                        ),
+                                                        html.Div(
+                                                            id="bad-subvolume-label",
+                                                            style={
+                                                                "color": "red",
+                                                                "fontSize": "12px",
+                                                                "padding": "3px",
+                                                            },
                                                         ),
                                                     ]
                                                 ),

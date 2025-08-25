@@ -81,6 +81,43 @@ def toggle_subvolume_panel(mode):
     return {"display": "none"}
 
 @callback(
+    Output("generate-annotation-subvolume-modal", "opened"),
+    Output("create-annotation-subvolume", "disabled"),
+    Output("bad-subvolume-label", "children"),
+    Input("generate-annotation-subvolume", "n_clicks"),
+    Input("create-annotation-subvolume", "n_clicks"),
+    Input("annotation-subvolume-label", "value"),
+    State("generate-annotation-subvolume-modal", "opened"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    prevent_initial_call=True,
+)
+def open_annotation_subvolume_modal(
+        generate, create, new_subvolume_label, opened, all_annotation_subvolume_store
+):
+    """
+    This callback opens and closed the modal that is used to create a new annotation subvolume and checks if the subvolume name  is available
+    """
+    current_subvolumes = [a["subvolume_label"] for a in all_annotation_subvolume_store]
+    if ctx.triggered_id in ["annotation-subvolume-label"]:
+        disable_subvolume_creation = False
+        error_msg = []
+        if new_subvolume_label in current_subvolumes:
+            disable_subvolume_creation = True
+            error_msg.append("Subvolume with this label already exists.")
+            error_msg.append(html.Br())
+        if new_subvolume_label == "":
+            disable_subvolume_creation = True
+            error_msg.append("Subvolume label cannot be empty.")
+            error_msg.append(html.Br())
+        if new_subvolume_label == "Unlabeled":
+            disable_subvolume_creation = True
+            error_msg.append("Subvolume label cannot be 'Unlabeled'.")
+            error_msg.append(html.Br())
+        return no_update, disable_subvolume_creation, error_msg
+    return not opened, False, ""
+    
+
+@callback(
     Output("current-class-selection", "data", allow_duplicate=True),
     Output("notifications-container", "children", allow_duplicate=True),
     Input({"type": "annotation-class", "index": ALL}, "n_clicks"),
