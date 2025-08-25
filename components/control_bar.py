@@ -7,6 +7,7 @@ from dash_extensions import EventListener
 from dash_iconify import DashIconify
 
 from components.annotation_class import annotation_class_item
+from components.annotation_subvolume import annotation_subvolume_item
 from components.parameter_items import ControlItem
 from constants import ANNOT_ICONS, KEYBINDS
 from utils.data_utils import models, tiled_datasets
@@ -75,8 +76,7 @@ def layout():
                                         size="xl",
                                         checked=True,
                                         color="rgb(34, 139, 230)",
-                                        styles={
-                                        }
+                                        styles={}
                                     ),
                                 ),
                                 dcc.Store(id="current-mode", data="normal")
@@ -520,6 +520,79 @@ def layout():
                                     ],
                                 ),
                                 dmc.Space(h=20),
+                                # Subvolume Controls
+                                html.Div(
+                                    id="subvolume-panel",
+                                    children=[
+                                        dmc.Space(h=10),
+                                        html.Div(
+                                            children=[
+                                                annotation_subvolume_item(
+                                                    "Subvolume 1", []
+                                                ),
+                                            ],
+                                            id="annotation-subvolume-container"
+                                        ),
+                                        dmc.Space(h=10),
+                                        dmc.Button(
+                                            "+ Add new Subvolume... ",
+                                            id="generate-annotation-subvolume",
+                                            variant="outline",
+                                            style={
+                                                "width": "100%",
+                                            },
+                                            className="add-subvolume-btn",
+                                        ),
+                                        dcc.Store(
+                                            id="current-subvolume-selection", 
+                                            data="Subvolume 1"
+                                        ),
+                                        dmc.Space(h=20),
+                                        dmc.Button(
+                                            "Clear all subvolumes",
+                                            id="clear-all-subvolumes",
+                                            variant="outline",
+                                            style={"width": "100%"},
+                                        ),
+                                        dmc.Space(h=30),
+                                    ],
+                                ),
+                                dmc.Modal(
+                                    id="generate-annotation-subvolume-modal",
+                                    title="Create a new annotation subvolume",
+                                    children=[
+                                        html.Div(
+                                            [
+                                                html.Div(
+                                                    [
+                                                        dmc.TextInput(
+                                                            id="annotation-subvolume-label",
+                                                            placeholder="Subvolume label...",
+                                                        ),
+                                                    ]
+                                                ),
+                                            ],
+                                            style={
+                                                "display": "flex",
+                                                "justifyContent": "flex-row",
+                                                "alignItems": "center",
+                                            },
+                                        ),
+                                        html.Div(
+                                            [
+                                                dmc.Button(
+                                                    id="create-annotation-subvolume",
+                                                    children="Save",
+                                                ),
+                                            ],
+                                            style={
+                                                "display": "flex",
+                                                "justifyContent": "flex-end",
+                                            },
+                                        ),
+                                    ],
+                                ),
+                                dmc.Space(h=20),
                                 dmc.Button(
                                     "Clear all annotations",
                                     id="clear-all",
@@ -608,7 +681,6 @@ def layout():
                                         ),
                                     ],
                                 ),
-                                dmc.Space(h=20),
                             ],
                         ),
                         _accordion_item(

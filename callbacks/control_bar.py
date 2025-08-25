@@ -63,7 +63,7 @@ def update_mode(checked):
     Input("current-mode", "data"),
 )
 def update_model_list(mode):
-    print("f[DEBUG] Current mode: {mode}")
+    print("f[DEBUG] Current mode: ", mode)
     options = models.models_by_mode.get(mode,[])
     select_data = [{"label":m, "value":m} for m in options]
     default_value = options[0] if options else None
@@ -71,6 +71,14 @@ def update_model_list(mode):
 
 
 
+@callback(
+    Output("subvolume-panel", "style"),
+    Input("current-mode", "data"),
+)
+def toggle_subvolume_panel(mode):
+    if mode == "Volseg":
+        return {"display": "block"}
+    return {"display": "none"}
 
 @callback(
     Output("current-class-selection", "data", allow_duplicate=True),
