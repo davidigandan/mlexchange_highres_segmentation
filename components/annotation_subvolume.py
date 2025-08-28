@@ -28,10 +28,14 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
         subvolume_label = data["label"]
         subvolume_id = data["subvolume_id"]
         subvolume_annotations = data["subvolume_annotations"]
+        subvolume_centre_position = data["subvolume_centre_position"]
+        subvolume_width = data["subvolume_width"]
         is_visible = data["is_visible"]
     else:
         subvolume_id = 0 if not existing_subvolume_id else max(existing_subvolume_id) + 1
         subvolume_annotations = {}
+        subvolume_centre_position = None
+        subvolume_width = None
         is_visible = True
     
 
@@ -46,7 +50,9 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                     "subvolume_label": subvolume_label,
                     "subvolume_id": subvolume_id,
                     "subvolume_annotations": subvolume_annotations,
-                    "is_visible": is_visible
+                    "is_visible": is_visible,
+                    "subvolume_centre_position": subvolume_centre_position,
+                    "subvolume_width": subvolume_width
                 },
             ),
             # These stores are solely responsible for triggereing a callback when a subvolume is deleted or shown/hidden

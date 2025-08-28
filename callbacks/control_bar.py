@@ -25,6 +25,7 @@ from dash.exceptions import PreventUpdate
 from dash_iconify import DashIconify
 
 from components.annotation_class import annotation_class_item
+from components.annotation_subvolume import annotation_subvolume_item
 from components.parameter_items import ParameterItems
 from constants import ANNOT_ICONS, ANNOT_NOTIFICATION_MSGS, KEY_MODES, KEYBINDS
 from utils.annotations import Annotations
@@ -63,13 +64,11 @@ def update_mode(checked):
     Input("current-mode", "data"),
 )
 def update_model_list(mode):
-    print("f[DEBUG] Current mode: ", mode)
+    print("f[INFO]Current mode: ", mode)
     options = models.models_by_mode.get(mode,[])
     select_data = [{"label":m, "value":m} for m in options]
     default_value = options[0] if options else None
     return select_data, default_value
-
-
 
 @callback(
     Output("subvolume-panel", "style"),
@@ -84,9 +83,9 @@ def toggle_subvolume_panel(mode):
     Output("generate-annotation-subvolume-modal", "opened"),
     Output("create-annotation-subvolume", "disabled"),
     Output("bad-subvolume-label", "children"),
-    Input("generate-annotation-subvolume", "n_clicks"),
-    Input("create-annotation-subvolume", "n_clicks"),
-    Input("annotation-subvolume-label", "value"),
+    Input("generate-annotation-subvolume", "n_clicks"), # the add new subvolume button
+    Input("create-annotation-subvolume", "n_clicks"), # save new subvolume
+    Input("annotation-subvolume-label", "value"), # listen for typing changes
     State("generate-annotation-subvolume-modal", "opened"),
     State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
     prevent_initial_call=True,
@@ -115,7 +114,36 @@ def open_annotation_subvolume_modal(
             error_msg.append(html.Br())
         return no_update, disable_subvolume_creation, error_msg
     return not opened, False, ""
+
+@callback(
+    Output("annotation-subvolume-label", "value", allow_duplicate=True),
+    Output("annotation-subvolume-container", "children", allow_duplicate=True),
+    # Output("current-annotation-selection", "data", allow_duplicate=True),
+    Output("notifications-container", "children", allow_duplicate=True),
+    Input("create-annotation-subvolume", "n_clicks"),
+    State("annotation-subvolume-container", "children"),
+    State("annotation-subvolume-label", "value"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    prevent_initial_call=True,
+)
+def add_annotation_subvolume(
+        create, current_subvolumes, new_subvolume_label, all_subvolumes_data
+):
+    """
+    This callback adds a new annotation subvolume with the same chosen label, and creates notification
+    """
+    existing_ids = [annotation["subvolume_id"] for annotation in all_subvolumes_data]
+    current_subvolumes.append(
+        annotation_subvolume_item(new_subvolume_label, existing_ids)
+    )
     
+    
+    notification = generate_notification_bg_icon_col(
+        f"New subvolume '{new_subvolume_label}' created", "green", "mdi:check"
+    )
+    # return "", current_subvolumes, new_subvolume_label, notification
+    return "", current_subvolumes, notification
+
 
 @callback(
     Output("current-class-selection", "data", allow_duplicate=True),
