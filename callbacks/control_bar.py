@@ -234,16 +234,20 @@ def update_current_subvolume_selection(
     State({"type": "edit-annotation-class-modal", "index": ALL}, "opened"),
     State("current-class-selection", "data"),
     State("control-accordion", "value"),
+    State("generate-annotation-subvolume-modal", "opened"), 
+    State({"type": "edit-annotation-subvolume-modal", "subvolume_id": ALL}, "opened"),
     prevent_initial_call=True,
 )
 def update_current_class_selection(
     class_selected,
     keybind_event_listener,
     all_annotation_classes,
-    generate_modal_opened,
-    edit_modal_opened,
+    generate_class_modal_opened,
+    edit_class_modal_opened,
     previous_current_selection,
     control_accordion_state,
+    generate_annotation_modal_opened,
+    edit_annotation_modal_opened,
 ):
     """
     This callback is responsible for updating the current class selection when a class is clicked on,
@@ -252,8 +256,8 @@ def update_current_class_selection(
     current_selection = None
     label_name = None
     if ctx.triggered_id == "keybind-event-listener":
-        # user is going to type in the class creation/edit modals and we don't want to trigger this callback using keys
-        if generate_modal_opened or any(edit_modal_opened):
+        # user is going to type in the class and subvolume creation/edit modals and we don't want to trigger this callback using keys
+        if generate_class_modal_opened or generate_annotation_modal_opened or any(edit_class_modal_opened or []) or any(edit_annotation_modal_opened or []):
             raise PreventUpdate
         if (
             control_accordion_state is not None
