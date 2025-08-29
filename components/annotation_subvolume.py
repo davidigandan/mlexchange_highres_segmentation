@@ -104,7 +104,7 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                                     dmc.TextInput(
                                         id={
                                             "type": "edit-annotation-subvolume-text-input",
-                                            "index": subvolume_id,
+                                            "subvolume_id": subvolume_id,
                                         },
                                         placeholder="New subvolume label...",
                                     ),

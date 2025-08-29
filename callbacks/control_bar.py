@@ -116,9 +116,9 @@ def open_annotation_subvolume_modal(
     return not opened, False, ""
 
 @callback(
-    Output("annotation-subvolume-label", "value", allow_duplicate=True),
+    Output("annotation-subvolume-label", "value"),
     Output("annotation-subvolume-container", "children", allow_duplicate=True),
-    # Output("current-annotation-selection", "data", allow_duplicate=True),
+    # Output("current-subvolume-selection", "data"),
     Output("notifications-container", "children", allow_duplicate=True),
     Input("create-annotation-subvolume", "n_clicks"),
     State("annotation-subvolume-container", "children"),
@@ -141,8 +141,87 @@ def add_annotation_subvolume(
     notification = generate_notification_bg_icon_col(
         f"New subvolume '{new_subvolume_label}' created", "green", "mdi:check"
     )
+    # TO-DO: Fix this
     # return "", current_subvolumes, new_subvolume_label, notification
     return "", current_subvolumes, notification
+
+@callback(
+    Output("current-subvolume-selection", "data", allow_duplicate=True),
+    Output("notifications-container", "children", allow_duplicate=True),
+    Input({"type": "annotation-subvolume", "subvolume_id": ALL}, "n_clicks"), 
+    Input("keybind-event-listener", "event"), 
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"), 
+    State("generate-annotation-subvolume-modal", "opened"), 
+    State({"type": "edit-annotation-subvolume-modal", "subvolume_id": ALL}, "opened"), 
+    State("current-subvolume-selection", "data"), 
+    State("control-accordion", "value"), 
+    State("generate-annotation-class-modal", "opened"),
+    State({"type": "edit-annotation-class-modal", "index": ALL}, "opened"),
+    prevent_initial_call=True,
+)
+def update_current_subvolume_selection(
+    subvolume_selected, 
+    keybind_event_listener,
+    all_annotation_subvolumes,
+    generate_subvolume_modal_opened,
+    edit_subvolume_modal_opened, 
+    previous_current_selection, 
+    control_accordion_state, 
+    generate_class_modal_opened, 
+    edit_class_modal_opened, 
+):
+    """
+    This callback is responsible for updating the current subvolume selection when a subvolume is clicked or keybind is pressed
+    """
+
+    current_selection = None
+    label_name = None
+    if ctx.triggered_id == "keybind-event-listener":
+        print("has run")
+        # user is going to type in the class and subvolume creation/edit modals and we don't want to trigger this callback using keys
+        if generate_subvolume_modal_opened or generate_class_modal_opened or any(edit_subvolume_modal_opened or []) or any(edit_class_modal_opened or []):
+            raise PreventUpdate
+        if (
+            control_accordion_state is not None
+            and "run-model" in control_accordion_state
+        ):
+            raise PreventUpdate
+        pressed_key = (
+            keybind_event_listener.get("key", None) if keybind_event_listener else None
+        )
+        if not pressed_key:
+            raise PreventUpdate
+        # if key pressed is not a valid keybind for subvolume creation
+        if pressed_key not in KEYBINDS["subvolume"]:
+            raise PreventUpdate
+        selected_label_idx = KEYBINDS["subvolume"].index(pressed_key)
+
+        # if the key pressed corresponds to a subvolume that doesn't exist
+        if selected_label_idx >= len(all_annotation_subvolumes):
+            raise PreventUpdate
+        
+        
+        label_name = all_annotation_subvolumes[selected_label_idx]["subvolume_label"]
+        current_selection = all_annotation_subvolumes[selected_label_idx]["subvolume_id"]
+        notification = generate_notification_bg_icon_col(
+            f"{label_name} subvolume selected", "blue", "mdi:color"
+        )
+    else:
+        if ctx.triggered_id:
+            if len(ctx.triggered) == 1:
+                for s in all_annotation_subvolumes:
+                    if s["subvolume_id"] == ctx.triggered_id["subvolume_id"]:
+                        current_selection = s["subvolume_id"]
+            # More than one item in the trigger means the trigger comes from adding/deleting a new subvolume
+            # make the last one in the UI the selected subvolume
+            elif len(all_annotation_subvolumes) > 0:
+                current_selection = all_annotation_subvolumes[-1]["subvolume_id"]
+        notification = no_update
+
+    # if the key pressed corresponds to the currently selected subvolume, do nothing
+    if previous_current_selection == current_selection:
+        raise PreventUpdate
+    return current_selection, notification
 
 
 @callback(

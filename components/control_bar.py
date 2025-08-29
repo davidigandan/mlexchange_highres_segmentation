@@ -545,7 +545,7 @@ def layout():
                                         ),
                                         dcc.Store(
                                             id="current-subvolume-selection", 
-                                            data="Subvolume 1"
+                                            data="0" # id of the subvolume selected
                                         ),
                                         dmc.Space(h=20),
                                         dmc.Button(
@@ -899,7 +899,7 @@ def drawer_section(children):
                 events=[
                     {
                         "event": "keydown",
-                        "props": ["key", "ctrlKey", "ctrlKey"],
+                        "props": ["key", "ctrlKey", "ctrlKey", "shiftKey"],
                     }
                 ],
                 id="keybind-event-listener",
