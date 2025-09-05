@@ -222,6 +222,44 @@ def update_current_subvolume_selection(
         raise PreventUpdate
     return current_selection, notification
 
+@callback(
+    Output({"type": "annotation-subvolume", "subvolume_id": ALL}, "style"),
+    Input("current-subvolume-selection", "data"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+)
+def update_selected_subvolume_style(selected_subvolume, all_annotation_subvolumes):
+    """
+    This callback is responsible for updating the style of the selected annotation subvolume to make it appear
+    like it has been "selected"
+    """
+    default_style = {
+        "border": "1px solid #EAECEF",
+        "borderRadius": "3px",
+        "marginBottom": "4px",
+        "display": "flex",
+        "justifyContent": "space-between",
+    }
+    selected_style = {
+        "border": "1px solid #EAECEF",
+        "borderRadius": "3px",
+        "marginBottom": "4px",
+        "display": "flex",
+        "justifyContent": "space-between",
+        "backgroundColor": "#EAECEF",
+    }
+    ids = [s["subvolume_id"] for s in all_annotation_subvolumes]
+    if selected_subvolume in ids:
+        # find index of selected subvolume and change its style
+        index = ids.index(selected_subvolume)
+        styles = [default_style] * len(ids)
+        styles[index] = selected_style
+        return styles
+    else:
+        # set last class to selected style
+        styles = [default_style] * len(ids)
+        styles[-1] = selected_style
+        return styles
+    
 
 @callback(
     Output("current-class-selection", "data", allow_duplicate=True),
