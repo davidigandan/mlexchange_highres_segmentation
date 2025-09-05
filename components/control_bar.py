@@ -899,7 +899,7 @@ def drawer_section(children):
                 events=[
                     {
                         "event": "keydown",
-                        "props": ["key", "ctrlKey"],
+                        "props": ["key", "ctrlKey", "shiftKey","metaKey", "code"],
                     }
                 ],
                 id="keybind-event-listener",

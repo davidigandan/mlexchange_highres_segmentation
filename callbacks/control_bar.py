@@ -186,14 +186,14 @@ def update_current_subvolume_selection(
         ):
             raise PreventUpdate
         pressed_key = (
-            keybind_event_listener.get("key", None) if keybind_event_listener else None
+            keybind_event_listener.get("code", None) if keybind_event_listener and (keybind_event_listener.get("shiftKey", None)) else None
         )
         if not pressed_key:
             raise PreventUpdate
         # if key pressed is not a valid keybind for subvolume creation
-        if pressed_key not in KEYBINDS["subvolume"]:
+        if pressed_key not in KEYBINDS["subvolumes"]:
             raise PreventUpdate
-        selected_label_idx = KEYBINDS["subvolume"].index(pressed_key)
+        selected_label_idx = KEYBINDS["subvolumes"].index(pressed_key)
 
         # if the key pressed corresponds to a subvolume that doesn't exist
         if selected_label_idx >= len(all_annotation_subvolumes):
@@ -264,7 +264,7 @@ def update_current_class_selection(
         ):
             raise PreventUpdate
         pressed_key = (
-            keybind_event_listener.get("key", None) if keybind_event_listener else None
+            keybind_event_listener.get("key", None) if keybind_event_listener and (keybind_event_listener.get("ctrlKey", None) or keybind_event_listener.get("metaKey", None)) else None
         )
         if not pressed_key:
             raise PreventUpdate
@@ -358,6 +358,8 @@ def update_selected_class_style(selected_class, all_annotation_classes):
     State({"type": "edit-annotation-class-modal", "index": ALL}, "opened"),
     State("control-accordion", "value"),
     State("image-viewer", "figure"),
+    State("generate-annotation-subvolume-modal", "opened"), 
+    State({"type": "edit-annotation-subvolume-modal", "subvolume_id": ALL}, "opened"), 
     prevent_initial_call=True,
 )
 def annotation_mode(
@@ -367,10 +369,12 @@ def annotation_mode(
     pan_and_zoom,
     keybind_event_listener,
     annotation_store,
-    generate_modal_opened,
-    edit_modal_opened,
+    generate_class_modal_opened,
+    edit_class_modal_opened,
     control_accordion_state,
     fig,
+    generate_subvolume_modal_opened,
+    edit_subvolume_modal_opened,
 ):
     """
     This callback is responsible for changing the annotation mode and the style of the buttons.
@@ -385,7 +389,7 @@ def annotation_mode(
     mode = None
     if trigger == "keybind-event-listener":
 
-        if generate_modal_opened or any(edit_modal_opened):
+        if generate_class_modal_opened or generate_subvolume_modal_opened or any(edit_class_modal_opened) or any(edit_subvolume_modal_opened):
             # user is going to type on this page (on a modal) and we don't want to trigger this callback using keys
             raise PreventUpdate
         if (
