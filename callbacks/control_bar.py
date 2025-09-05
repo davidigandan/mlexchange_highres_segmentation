@@ -177,7 +177,6 @@ def update_current_subvolume_selection(
     current_selection = None
     label_name = None
     if ctx.triggered_id == "keybind-event-listener":
-        print("has run")
         # user is going to type in the class and subvolume creation/edit modals and we don't want to trigger this callback using keys
         if generate_subvolume_modal_opened or generate_class_modal_opened or any(edit_subvolume_modal_opened or []) or any(edit_class_modal_opened or []):
             raise PreventUpdate
