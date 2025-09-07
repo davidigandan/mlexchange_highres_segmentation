@@ -347,6 +347,104 @@ def edit_annotation_subvolume(edit_clicked, new_label, annotation_subvolume_stor
 
 
 @callback(
+    Output({"type": "delete-annotation-subvolume-modal", "subvolume_id": MATCH}, "opened"),
+    Output({"type": "delete-annotation-subvolume-modal", "subvolume_id": MATCH}, "title"),
+    Output({"type": "cannot-delete-last-subvolume-modal", "subvolume_id": MATCH}, "opened"),
+    Input({"type": "delete-annotation-subvolume", "subvolume_id": MATCH}, "n_clicks"),
+    Input({"type": "modal-continue-delete-subvolume-btn", "subvolume_id": MATCH}, "n_clicks"),
+    Input({"type": "modal-cancel-delete-subvolume-btn", "subvolume_id": MATCH}, "n_clicks"),
+    Input({"type": "ok-to-no-delete-last-subvolume-btn", "subvolume_id": MATCH}, "n_clicks"),
+    State({"type": "cannot-delete-last-subvolume-modal", "subvolume_id": MATCH}, "opened"),
+    State({"type": "delete-annotation-subvolume-modal", "subvolume_id": MATCH}, "opened"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": MATCH}, "data"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    prevent_initial_call=True,
+)
+def open_delete_subvolume_modal(
+    remove_subvolume,
+    continue_remove_subvolume_modal,
+    cancel_remove_subvolume_modal,
+    ok_not_delete_modal,
+    cannot_delete_modal_opened,
+    delete_modal_opened,
+    subvolume_to_delete,
+    all_annotation_subvolumes,
+):
+    """
+    This callback opens and closes the modal that allows you to delete an existing annotation subvolume
+    and triggers the delete_annotation_subvolume() callback. It prevents the user from deleting the last subvolume.
+    """
+    if len(all_annotation_subvolumes) == 1:
+        return no_update, no_update, not cannot_delete_modal_opened
+    modal_title = f"Delete subvolume: {subvolume_to_delete['subvolume_label']}"
+    return not delete_modal_opened, modal_title, no_update
+
+
+@callback(
+    Output({"type": "deleted-subvolume-store", "subvolume_id": MATCH}, "data"),
+    Input({"type": "modal-continue-delete-subvolume-btn", "subvolume_id": MATCH}, "n_clicks"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": MATCH}, "data"),
+    prevent_initial_call=True,
+)
+def clear_annotation_subvolume(
+    remove,
+    annotation_subvolume_store,
+):
+    """This callback updates the deleted-subvolume-store with the id of the subvolume to delete"""
+    deleted_subvolume = annotation_subvolume_store["subvolume_id"]
+    return deleted_subvolume
+
+
+@callback(
+    Output("annotation-subvolume-container", "children"),
+    Input({"type": "deleted-subvolume-store", "subvolume_id": ALL}, "data"),
+    State("annotation-subvolume-container", "children"),
+    prevent_initial_call=True,
+)
+def delete_annotation_subvolume(is_deleted, all_subvolumes):
+    """This callback deletes the subvolume from memory using the id from the deleted-subvolume-store"""
+    is_deleted = [x for x in is_deleted if x is not None]
+    if is_deleted:
+        is_deleted = is_deleted[0]
+        updated_subvolumes = [
+            s for s in all_subvolumes if s["props"]["id"]["subvolume_id"] != is_deleted
+        ]
+        return updated_subvolumes
+    return no_update
+
+
+@callback(
+    Output(
+        {"type": "annotation-subvolume-store", "subvolume_id": MATCH}, "data", allow_duplicate=True
+    ),
+    Output({"type": "subvolume-visibility-store", "subvolume_id": MATCH}, "data"),
+    Output({"type": "hide-annotation-subvolume", "subvolume_id": MATCH}, "children"),
+    Input({"type": "hide-annotation-subvolume", "subvolume_id": MATCH}, "n_clicks"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": MATCH}, "data"),
+    State({"type": "subvolume-visibility-store", "subvolume_id": MATCH}, "data"),
+    prevent_initial_call=True,
+)
+def hide_show_annotation_subvolume(
+    hide_show_click,
+    annotation_subvolume_store,
+    subvolume_visibility_store,
+):
+    """
+    This callback updates both the annotation-subvolume-store (which contains the subvolume data)
+    and the subvolume-visibility-store which is used to trigger any callbacks that need to
+    respond to visibility changes. Also updates the hide/show icon accordingly.
+    """
+    is_visible = annotation_subvolume_store["is_visible"]
+    annotation_subvolume_store["is_visible"] = not is_visible
+    subvolume_visibility_store["is_visible"] = not is_visible
+    if is_visible:
+        updated_icon = DashIconify(icon="mdi:hide")
+    else:
+        updated_icon = DashIconify(icon="mdi:eye")
+    return annotation_subvolume_store, subvolume_visibility_store, updated_icon
+
+
+@callback(
     Output("current-class-selection", "data", allow_duplicate=True),
     Output("notifications-container", "children", allow_duplicate=True),
     Input({"type": "annotation-class", "index": ALL}, "n_clicks"),
