@@ -445,6 +445,128 @@ def hide_show_annotation_subvolume(
 
 
 @callback(
+    Output({"type": "arm-subvolume-placement-store", "subvolume_id": ALL}, "data"),
+    Output({"type": "arm-annotation-subvolume-placement", "subvolume_id": ALL}, "color"),
+    Input({"type": "arm-annotation-subvolume-placement", "subvolume_id": ALL}, "n_clicks"),
+    State({"type": "arm-subvolume-placement-store", "subvolume_id": ALL}, "data"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    prevent_initial_call=True,
+)
+def arm_subvolume_placement(arm_button_clicks, current_armed_states, all_subvolume_stores):
+    """
+    This callback manages the armed state for subvolume placement. Only one subvolume can be armed at a time.
+    When a subvolume is armed, all others are automatically disarmed. Target icon is green when armed, red when disarmed.
+    """
+    # Find which button was clicked
+    triggered_id = ctx.triggered_id
+    if not triggered_id:
+        raise PreventUpdate
+    
+    clicked_subvolume_id = triggered_id["subvolume_id"]
+    print(f"Arming subvolume placement for subvolume_id: {clicked_subvolume_id}")
+    
+    # Create new armed states and colors - only the clicked subvolume should be armed
+    new_armed_states = []
+    new_colors = []
+    
+    for i, subvolume_store in enumerate(all_subvolume_stores):
+        if subvolume_store["subvolume_id"] == clicked_subvolume_id:
+            # Toggle the clicked subvolume's armed state
+            current_state = current_armed_states[i] if i < len(current_armed_states) else False
+            new_state = not current_state
+            new_armed_states.append(new_state)
+            # Green when armed, red when disarmed
+            new_colors.append("green" if new_state else "red")
+            print(f"Subvolume {clicked_subvolume_id} armed state: {current_state} -> {new_state}, color: {'green' if new_state else 'red'}")
+        else:
+            # Disarm all other subvolumes
+            new_armed_states.append(False)
+            new_colors.append("red")  # All disarmed subvolumes are red
+    
+    return new_armed_states, new_colors
+
+
+@callback(
+    Output({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data", allow_duplicate=True),
+    Output({"type": "arm-subvolume-placement-store", "subvolume_id": ALL}, "data", allow_duplicate=True),
+    Input("image-viewer", "clickData"),
+    State({"type": "arm-subvolume-placement-store", "subvolume_id": ALL}, "data"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    State("image-selection-slider", "value"),
+    prevent_initial_call=True,
+)
+def place_subvolume_on_click(
+    click_data,
+    all_armed_states,
+    all_subvolume_stores,
+    current_slice,
+):
+    """
+    This callback listens for clicks on the image viewer and places a subvolume if any subvolume
+    is armed for placement. It calculates the box coordinates from the click center point.
+    """
+    if not click_data or not any(all_armed_states):
+        raise PreventUpdate
+    
+    # Find which subvolume is armed for placement
+    armed_index = None
+    for i, armed in enumerate(all_armed_states):
+        if armed:
+            armed_index = i
+            break
+    
+    if armed_index is None:
+        raise PreventUpdate
+    
+    # Get click coordinates
+    click_x = click_data['points'][0]['x']
+    click_y = click_data['points'][0]['y']
+    
+    # Subvolume dimensions (should match the value in annotation_subvolume.py)
+    subvolume_dims = 256
+    half_dims = subvolume_dims // 2
+    
+    # Calculate box boundaries with click as center
+    x_start = max(0, int(click_x - half_dims))
+    x_end = int(click_x + half_dims)
+    y_start = max(0, int(click_y - half_dims))
+    y_end = int(click_y + half_dims)
+    
+    # Calculate slice boundaries
+    top_slice = current_slice - 1  # Convert to 0-based indexing
+    bottom_slice = top_slice + subvolume_dims
+    
+    # Create the box dictionary
+    box = {
+        "x_start": x_start,
+        "x_end": x_end,
+        "y_start": y_start,
+        "y_end": y_end,
+        "top_slice": top_slice,
+        "bottom_slice": bottom_slice
+    }
+    
+    # Update the armed subvolume store with the new box
+    updated_subvolume_stores = []
+    updated_armed_states = []
+    
+    for i, (subvolume_store, armed) in enumerate(zip(all_subvolume_stores, all_armed_states)):
+        if i == armed_index:
+            # Update the armed subvolume with the new box
+            updated_store = subvolume_store.copy()
+            updated_store["box"] = box
+            updated_subvolume_stores.append(updated_store)
+            # Disarm this subvolume
+            updated_armed_states.append(False)
+        else:
+            # Keep other subvolumes unchanged
+            updated_subvolume_stores.append(subvolume_store)
+            updated_armed_states.append(armed)
+    
+    return updated_subvolume_stores, updated_armed_states
+
+
+@callback(
     Output("current-class-selection", "data", allow_duplicate=True),
     Output("notifications-container", "children", allow_duplicate=True),
     Input({"type": "annotation-class", "index": ALL}, "n_clicks"),

@@ -29,12 +29,14 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
         subvolume_id = data["subvolume_id"]
         subvolume_annotations = data["subvolume_annotations"]
         is_visible = data["is_visible"]
+        subvolume_dims = 256
         box = {"x_start":data["x_start"], "x_end":data["x_end"], "y_start":data["y_start"], "y_end":data["y_end"], "top_slice":data["top_slice"], "bottom_slice":data["bottom_slice"]}
 
     else:
         subvolume_id = 0 if not existing_subvolume_id else max(existing_subvolume_id) + 1
         subvolume_annotations = {}
         is_visible = True
+        subvolume_dims = 256
         box = None
     
 
@@ -50,6 +52,7 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                     "subvolume_id": subvolume_id,
                     "subvolume_annotations": subvolume_annotations,
                     "is_visible": is_visible,
+                    "subvolume_dims": subvolume_dims,
                     "box": box,
                 },
             ),
@@ -87,7 +90,7 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                     get_subvolume_action_icon("edit-annotation-subvolume", subvolume_id, "uil:edit"),
                     get_subvolume_action_icon("hide-annotation-subvolume", subvolume_id, "mdi:eye"),
                     get_subvolume_action_icon("delete-annotation-subvolume", subvolume_id, "octicon:trash-24"),
-                    get_subvolume_action_icon("arm-annotation-subvolume-placement", subvolume_id, "uil:edit"),
+                    get_subvolume_action_icon("arm-annotation-subvolume-placement", subvolume_id, "mdi:target"),
                 ],
                 style={
                     "display": "flex",
