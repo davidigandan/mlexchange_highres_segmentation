@@ -28,15 +28,14 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
         subvolume_label = data["label"]
         subvolume_id = data["subvolume_id"]
         subvolume_annotations = data["subvolume_annotations"]
-        subvolume_centre_position = data["subvolume_centre_position"]
-        subvolume_width = data["subvolume_width"]
         is_visible = data["is_visible"]
+        box = {"x_start":data["x_start"], "x_end":data["x_end"], "y_start":data["y_start"], "y_end":data["y_end"], "top_slice":data["top_slice"], "bottom_slice":data["bottom_slice"]}
+
     else:
         subvolume_id = 0 if not existing_subvolume_id else max(existing_subvolume_id) + 1
         subvolume_annotations = {}
-        subvolume_centre_position = None
-        subvolume_width = None
         is_visible = True
+        box = None
     
 
     return html.Div(
@@ -51,8 +50,7 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                     "subvolume_id": subvolume_id,
                     "subvolume_annotations": subvolume_annotations,
                     "is_visible": is_visible,
-                    "subvolume_centre_position": subvolume_centre_position,
-                    "subvolume_width": subvolume_width
+                    "box": box,
                 },
             ),
             # These stores are solely responsible for triggereing a callback when a subvolume is deleted or shown/hidden
@@ -65,6 +63,10 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
             ),
             dcc.Store(
                 id={"type": "edit-subvolume-store", "subvolume_id": subvolume_id},
+                data=False,
+            ),
+            dcc.Store(
+                id={"type": "arm-subvolume-placement-store", "subvolume_id": subvolume_id},
                 data=False,
             ),
 
@@ -85,6 +87,7 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                     get_subvolume_action_icon("edit-annotation-subvolume", subvolume_id, "uil:edit"),
                     get_subvolume_action_icon("hide-annotation-subvolume", subvolume_id, "mdi:eye"),
                     get_subvolume_action_icon("delete-annotation-subvolume", subvolume_id, "octicon:trash-24"),
+                    get_subvolume_action_icon("arm-annotation-subvolume-placement", subvolume_id, "uil:edit"),
                 ],
                 style={
                     "display": "flex",
@@ -109,7 +112,11 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                                         placeholder="New subvolume label...",
                                     ),
                                 ]
-                            )                            
+                            ),
+                            html.Div(
+                                id={"type": "bad-edit-label", "subvolume_id": subvolume_id},
+                                style={"color": "red", "fontSize": "12px"},
+                            ),                            
                         ],
                         style={
                             "display": "flex",

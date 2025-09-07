@@ -259,7 +259,92 @@ def update_selected_subvolume_style(selected_subvolume, all_annotation_subvolume
         styles = [default_style] * len(ids)
         styles[-1] = selected_style
         return styles
+
+@callback(
+    Output({"type": "edit-annotation-subvolume-modal", "subvolume_id": MATCH}, "opened"),
+    Output({"type": "save-edited-annotation-subvolume-btn", "subvolume_id": MATCH}, "disabled"),
+    Output({"type": "bad-edit-label", "subvolume_id": MATCH}, "children"),
+    Output({"type": "edit-annotation-subvolume-modal", "subvolume_id": MATCH}, "title"),
+    Output(
+        {"type": "edit-annotation-subvolume-text-input", "subvolume_id": MATCH},
+        "value",
+        allow_duplicate=True,
+    ),
+    Input({"type": "edit-annotation-subvolume", "subvolume_id": MATCH}, "n_clicks"), # the edit button
+    Input({"type": "save-edited-annotation-subvolume-btn", "subvolume_id": MATCH}, "n_clicks"), # save edited subvolume
+    Input({"type": "edit-annotation-subvolume-text-input", "subvolume_id": MATCH}, "value"), # listen for typing changes
+    State({"type": "edit-annotation-subvolume-modal", "subvolume_id": MATCH}, "opened"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": MATCH}, "data"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    prevent_initial_call=True,
+)
+def open_edit_subvolume_modal(
+    edit_button,
+    edit_modal,
+    new_label,
+    opened,
+    subvolume_to_edit,
+    all_annotation_subvolume_store,
+):
+    print("Callback fired: ")
+    """This callback opens and closed the modal that is used to edit an existing annotation subvolume and checks if the subvolume name  is available"""
+    modal_title = f"Edit subvolume '{subvolume_to_edit['subvolume_label']}'"
+    # add the current subvolume name in the modal (in case user wants to only edit on thing)
+    if ctx.triggered_id["type"] == "edit-annotation-subvolume":
+        return (
+            not opened,
+            no_update,
+            no_update,
+            no_update,
+            subvolume_to_edit["subvolume_label"],
+        )
+    # check for duplicate subvolume label
+    if ctx.triggered_id["type"] in ["edit-annotation-subvolume-text-input"]:
+        # get all labels
+        current_subvolumes = [a["subvolume_label"] for a in all_annotation_subvolume_store]
+        # its okay to rename the current subvolume to its current name
+        current_subvolumes.remove(subvolume_to_edit["subvolume_label"])
+        edit_disabled = False
+        error_msg = []
+        if new_label in current_subvolumes:
+            error_msg.append(html.Br())
+            error_msg.append("Subvolume with this label already exists.")
+            error_msg.append(html.Br())
+            edit_disabled = True
+        if new_label == "":
+            error_msg.append("Subvolume label cannot be empty.")
+            error_msg.append(html.Br())
+            edit_disabled = True
+        if new_label == "Unlabeled":
+            error_msg.append("Subvolume label cannot be 'Unlabeled'.")
+            error_msg.append(html.Br())
+            edit_disabled = True
+        return no_update, edit_disabled, error_msg, modal_title, no_update
+    return not opened, False, no_update, modal_title, no_update
+
+
+@callback(
+    Output({"type": "annotation-subvolume-label", "subvolume_id": MATCH}, "children"),
+    Output({"type": "annotation-subvolume-store", "subvolume_id": MATCH}, "data"),
+    Output({"type": "annotation-subvolume", "subvolume_id": MATCH}, "n_clicks"),
+    Output({"type": "edit-subvolume-store", "subvolume_id": MATCH}, "data"),
+    Output({"type": "edit-annotation-subvolume-modal", "subvolume_id": MATCH}, "opened", allow_duplicate=True),
+    Input({"type": "save-edited-annotation-subvolume-btn", "subvolume_id": MATCH}, "n_clicks"),
+    State({"type": "edit-annotation-subvolume-text-input", "subvolume_id": MATCH}, "value"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": MATCH}, "data"),
+    prevent_initial_call=True,
+)
+def edit_annotation_subvolume(edit_clicked, new_label, annotation_subvolume_store):
+    """
+    This callback edits the name of an annotation subvolume by updating subvolume-store metadata.
+    We also trigger edit-subvolume-store so we can then redraw if needed.
+    """
+    # update store meta data
+    annotation_subvolume_store["subvolume_label"] = new_label
     
+    # Close the modal and trigger the edit store
+    return new_label, annotation_subvolume_store, 1, True, False
+
 
 @callback(
     Output("current-class-selection", "data", allow_duplicate=True),
