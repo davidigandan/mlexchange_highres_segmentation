@@ -505,7 +505,18 @@ def place_subvolume_on_click(
     This callback listens for clicks on the image viewer and places a subvolume if any subvolume
     is armed for placement. It calculates the box coordinates from the click center point.
     """
-    if not click_data or not any(all_armed_states):
+    print("=== place_subvolume_on_click callback triggered ===")
+    print(f"Click data: {click_data}")
+    print(f"Armed states: {all_armed_states}")
+    print(f"Current slice: {current_slice}")
+    print(f"Number of subvolume stores: {len(all_subvolume_stores) if all_subvolume_stores else 0}")
+    
+    if not click_data:
+        print("No click data - preventing update")
+        raise PreventUpdate
+        
+    if not any(all_armed_states):
+        print("No armed subvolumes - preventing update")
         raise PreventUpdate
     
     # Find which subvolume is armed for placement
@@ -513,28 +524,34 @@ def place_subvolume_on_click(
     for i, armed in enumerate(all_armed_states):
         if armed:
             armed_index = i
+            print(f"Found armed subvolume at index {i}")
             break
     
     if armed_index is None:
+        print("Armed index is None - preventing update")
         raise PreventUpdate
     
     # Get click coordinates
     click_x = click_data['points'][0]['x']
     click_y = click_data['points'][0]['y']
+    print(f"Click coordinates: x={click_x}, y={click_y}")
     
     # Subvolume dimensions (should match the value in annotation_subvolume.py)
     subvolume_dims = 256
     half_dims = subvolume_dims // 2
+    print(f"Subvolume dimensions: {subvolume_dims}, half_dims: {half_dims}")
     
     # Calculate box boundaries with click as center
     x_start = max(0, int(click_x - half_dims))
     x_end = int(click_x + half_dims)
     y_start = max(0, int(click_y - half_dims))
     y_end = int(click_y + half_dims)
+    print(f"Calculated box boundaries: x_start={x_start}, x_end={x_end}, y_start={y_start}, y_end={y_end}")
     
     # Calculate slice boundaries
     top_slice = current_slice - 1  # Convert to 0-based indexing
     bottom_slice = top_slice + subvolume_dims
+    print(f"Slice boundaries: top_slice={top_slice}, bottom_slice={bottom_slice}")
     
     # Create the box dictionary
     box = {
@@ -545,6 +562,11 @@ def place_subvolume_on_click(
         "top_slice": top_slice,
         "bottom_slice": bottom_slice
     }
+    print(f"Created box: {box}")
+    
+    # Get the armed subvolume info
+    armed_subvolume = all_subvolume_stores[armed_index]
+    print(f"Armed subvolume: {armed_subvolume['subvolume_label']} (ID: {armed_subvolume['subvolume_id']})")
     
     # Update the armed subvolume store with the new box
     updated_subvolume_stores = []
@@ -558,10 +580,14 @@ def place_subvolume_on_click(
             updated_subvolume_stores.append(updated_store)
             # Disarm this subvolume
             updated_armed_states.append(False)
+            print(f"Updated subvolume {subvolume_store['subvolume_label']} with new box and disarmed")
         else:
             # Keep other subvolumes unchanged
             updated_subvolume_stores.append(subvolume_store)
             updated_armed_states.append(armed)
+    
+    print(f"Final armed states: {updated_armed_states}")
+    print("=== place_subvolume_on_click callback completed ===")
     
     return updated_subvolume_stores, updated_armed_states
 
