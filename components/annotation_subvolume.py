@@ -19,6 +19,21 @@ def get_subvolume_action_icon(type, subvolume_id, icon):
         size="lg",
     )
 
+def get_subvolume_action_icon_2(type, subvolume_id, icon):
+    """
+    Returns the action icons needed for a subvolume item. Specifically, hide/show edit, and delete actions.
+    """
+    return dmc.ActionIcon(
+        id={
+            "type": type,
+            "subvolume_id": subvolume_id,
+        },
+        variant="subtle",
+        color="red",
+        children=DashIconify(icon=icon),
+        size="lg",
+    )
+
 def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None):
     """
     Returns the layout for a subvolume item. Includes all relevant button and associated dcc.Stores
@@ -90,7 +105,7 @@ def annotation_subvolume_item(subvolume_label, existing_subvolume_id, data=None)
                     get_subvolume_action_icon("edit-annotation-subvolume", subvolume_id, "uil:edit"),
                     get_subvolume_action_icon("hide-annotation-subvolume", subvolume_id, "mdi:eye"),
                     get_subvolume_action_icon("delete-annotation-subvolume", subvolume_id, "octicon:trash-24"),
-                    get_subvolume_action_icon("arm-annotation-subvolume-placement", subvolume_id, "mdi:target"),
+                    get_subvolume_action_icon_2("arm-annotation-subvolume-placement", subvolume_id, "mdi:target"),
                 ],
                 style={
                     "display": "flex",
