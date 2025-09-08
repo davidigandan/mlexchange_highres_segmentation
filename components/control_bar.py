@@ -549,6 +549,14 @@ def layout():
                                         ),
                                         dmc.Space(h=20),
                                         dmc.Button(
+                                            "Train Subvolumes",
+                                            id="train-subvolumes-btn",
+                                            variant="filled",
+                                            color="blue",
+                                            style={"width": "100%"},
+                                        ),
+                                        dmc.Space(h=10),
+                                        dmc.Button(
                                             "Clear all subvolumes",
                                             id="clear-all-subvolumes",
                                             variant="outline",

@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import re
 import time
 import uuid
 
@@ -1620,5 +1621,183 @@ def validate_dilation_array(dilation_array):
     except ValueError:
         # If there's any error in parsing or validation, return False
         return "Provide a list of ints for dilation"
+
+
+def parse_svg_path_to_coords(path_string):
+    """Parse SVG path string to list of (x, y) coordinates."""
+    coords = []
+    numbers = re.findall(r'[\d.]+', path_string)
+    for i in range(0, len(numbers) - 1, 2):
+        try:
+            x, y = float(numbers[i]), float(numbers[i + 1])
+            coords.append((x, y))
+        except (ValueError, IndexError):
+            continue
+    return coords
+
+
+def annotation_within_subvolume_bounds(annotation, box):
+    """
+    Check if an annotation falls within the subvolume bounds.
+    """
+    x_min, x_max = box['x_start'], box['x_end']
+    y_min, y_max = box['y_start'], box['y_end']
+    
+    print(f"        Checking bounds: annotation type={annotation.get('type')}")
+    print(f"        Subvolume bounds: x=[{x_min}, {x_max}], y=[{y_min}, {y_max}]")
+    
+    if annotation.get("type") == "path":
+        # For freeform paths, check if any point is within bounds
+        path = annotation.get("path", "")
+        if path:
+            coords = parse_svg_path_to_coords(path)
+            print(f"        Path has {len(coords)} coordinates")
+            for i, (x, y) in enumerate(coords[:5]):  # Check first 5 points
+                within_bounds = x_min <= x <= x_max and y_min <= y <= y_max
+                print(f"        Point {i}: ({x:.1f}, {y:.1f}) - {'IN' if within_bounds else 'OUT'}")
+                if within_bounds:
+                    return True
+            print(f"        No path points within bounds")
+            return False
+    
+    elif annotation.get("type") == "circle":
+        # Check if circle center is within bounds
+        x0, y0 = annotation.get("x0", 0), annotation.get("y0", 0)
+        print(f"        Circle center: ({x0:.1f}, {y0:.1f})")
+        within_bounds = x_min <= x0 <= x_max and y_min <= y0 <= y_max
+        print(f"        Circle within bounds: {within_bounds}")
+        return within_bounds
+    
+    elif annotation.get("type") == "rect":
+        # Check if rectangle overlaps with subvolume bounds
+        rect_x0, rect_y0 = annotation.get("x0", 0), annotation.get("y0", 0)
+        rect_x1, rect_y1 = annotation.get("x1", 0), annotation.get("y1", 0)
+        print(f"        Rectangle: ({rect_x0:.1f}, {rect_y0:.1f}) to ({rect_x1:.1f}, {rect_y1:.1f})")
+        
+        # Check for overlap
+        overlaps = not (rect_x1 < x_min or rect_x0 > x_max or rect_y1 < y_min or rect_y0 > y_max)
+        print(f"        Rectangle overlaps: {overlaps}")
+        return overlaps
+    
+    print(f"        Unknown annotation type: {annotation.get('type')}")
+    return False
+
+
+@callback(
+    Output("notifications-container", "children", allow_duplicate=True),
+    Input("train-subvolumes-btn", "n_clicks"),
+    State({"type": "annotation-class-store", "index": ALL}, "data"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    prevent_initial_call=True,
+)
+def extract_subvolume_annotations(
+    n_clicks,
+    all_annotation_class_store,
+    all_subvolume_stores,
+):
+    """
+    Step 1: Extract and log all annotations that fall within defined subvolumes.
+    """
+    print("=== EXTRACTING SUBVOLUME ANNOTATIONS ===")
+    
+    if not n_clicks:
+        raise PreventUpdate
+    
+    print(f"Button clicked {n_clicks} times")
+    print(f"Number of annotation classes: {len(all_annotation_class_store) if all_annotation_class_store else 0}")
+    print(f"Number of subvolumes: {len(all_subvolume_stores) if all_subvolume_stores else 0}")
+    
+    if not all_annotation_class_store:
+        print("ERROR: No annotation classes found")
+        return generate_notification_bg_icon_col("No annotation classes found", "red", "mdi:alert")
+    
+    if not all_subvolume_stores:
+        print("ERROR: No subvolumes found")
+        return generate_notification_bg_icon_col("No subvolumes found", "red", "mdi:alert")
+    
+    # Log annotation class details
+    print("\n--- ANNOTATION CLASSES ---")
+    for i, class_store in enumerate(all_annotation_class_store):
+        class_id = class_store.get('class_id', 'unknown')
+        class_name = class_store.get('label', 'unknown')
+        class_color = class_store.get('color', 'unknown')
+        annotations = class_store.get("annotations", {})
+        print(f"Class {i}: ID={class_id}, Name='{class_name}', Color={class_color}")
+        print(f"  Has annotations on {len(annotations)} slices: {list(annotations.keys())[:5]}{'...' if len(annotations) > 5 else ''}")
+    
+    total_annotations_found = 0
+    
+    for subvolume_idx, subvolume_store in enumerate(all_subvolume_stores):
+        print(f"\n=== PROCESSING SUBVOLUME {subvolume_idx + 1}/{len(all_subvolume_stores)} ===")
+        
+        if not subvolume_store.get("box"):
+            print(f"SKIPPING: No box defined for subvolume {subvolume_store.get('subvolume_label', 'unknown')}")
+            continue
+        
+        box = subvolume_store["box"]
+        subvolume_label = subvolume_store.get("subvolume_label", "unknown")
+        subvolume_id = subvolume_store.get("subvolume_id", "unknown")
+        
+        print(f"Subvolume: '{subvolume_label}' (ID: {subvolume_id})")
+        print(f"Box coordinates:")
+        print(f"  X: {box['x_start']} to {box['x_end']} (width: {box['x_end'] - box['x_start']})")
+        print(f"  Y: {box['y_start']} to {box['y_end']} (height: {box['y_end'] - box['y_start']})")
+        print(f"  Z: {box['top_slice']} to {box['bottom_slice']} (depth: {box['bottom_slice'] - box['top_slice'] + 1})")
+        
+        subvolume_annotations = 0
+        
+        # Check each annotation class
+        for class_idx, class_store in enumerate(all_annotation_class_store):
+            class_name = class_store.get("label", "unknown")
+            class_id = class_store.get("class_id", "unknown")
+            class_annotations = class_store.get("annotations", {})
+            
+            print(f"\n  --- CLASS: {class_name} (ID: {class_id}) ---")
+            print(f"  Total slices with annotations: {len(class_annotations)}")
+            
+            class_subvolume_annotations = 0
+            slices_in_subvolume = 0
+            
+            # Check each slice in the subvolume Z range
+            for z_slice in range(box['top_slice'], box['bottom_slice'] + 1):
+                slice_key = str(z_slice)
+                
+                if slice_key in class_annotations:
+                    slice_annotations = class_annotations[slice_key]
+                    slices_in_subvolume += 1
+                    print(f"    Slice {z_slice}: {len(slice_annotations)} total annotations")
+                    
+                    # Check which annotations fall within subvolume XY bounds
+                    annotations_in_bounds = 0
+                    for ann_idx, annotation in enumerate(slice_annotations):
+                        print(f"      --- Annotation {ann_idx + 1}/{len(slice_annotations)} ---")
+                        if annotation_within_subvolume_bounds(annotation, box):
+                            annotations_in_bounds += 1
+                            print(f"      RESULT: IN BOUNDS ✓")
+                        else:
+                            print(f"      RESULT: OUT OF BOUNDS ✗")
+                    
+                    class_subvolume_annotations += annotations_in_bounds
+                    if annotations_in_bounds > 0:
+                        print(f"    --> {annotations_in_bounds} annotations within subvolume bounds")
+                    else:
+                        print(f"    --> No annotations within bounds")
+            
+            print(f"  Class '{class_name}' summary:")
+            print(f"    Slices in subvolume range: {slices_in_subvolume}")
+            print(f"    Total annotations in subvolume: {class_subvolume_annotations}")
+            subvolume_annotations += class_subvolume_annotations
+        
+        print(f"\nSubvolume '{subvolume_label}' TOTAL: {subvolume_annotations} annotations")
+        total_annotations_found += subvolume_annotations
+    
+    print(f"\n=== FINAL SUMMARY ===")
+    print(f"Total annotations found across all subvolumes: {total_annotations_found}")
+    
+    return generate_notification_bg_icon_col(
+        f"Found {total_annotations_found} annotations in subvolumes - check console for details", 
+        "blue", 
+        "mdi:information"
+    )
 
 
