@@ -4,9 +4,13 @@ import random
 import re
 import time
 import uuid
+import requests
+import tifffile
 
 import dash_mantine_components as dmc
 import plotly.express as px
+import numpy as np
+from PIL import Image, ImageDraw
 from dash import (
     ALL,
     MATCH,
@@ -32,6 +36,146 @@ from constants import ANNOT_ICONS, ANNOT_NOTIFICATION_MSGS, KEY_MODES, KEYBINDS
 from utils.annotations import Annotations
 from utils.data_utils import models, tiled_datasets, tiled_masks
 from utils.plot_utils import generate_notification, generate_notification_bg_icon_col
+
+def parse_svg_path_to_coords(path_string):
+    """Parse SVG path string to list of (x, y) coordinates."""
+    coords = []
+    numbers = re.findall(r'[\d.]+', path_string)
+    for i in range(0, len(numbers) - 1, 2):
+        try:
+            x, y = float(numbers[i]), float(numbers[i + 1])
+            coords.append((x, y))
+        except (ValueError, IndexError):
+            continue
+    return coords
+
+
+def convert_annotation_to_subvolume_coords(annotation, box):
+    """
+    Convert global annotation coordinates to relative subvolume coordinates (0-255).
+    """
+    x_offset = box['x_start']
+    y_offset = box['y_start']
+    
+    if annotation.get("type") == "path":
+        # Convert path coordinates
+        path = annotation.get("path", "")
+        if path:
+            coords = parse_svg_path_to_coords(path)
+            relative_coords = [(x - x_offset, y - y_offset) for x, y in coords]
+            return {"type": "path", "coords": relative_coords}
+    
+    elif annotation.get("type") == "circle":
+        # Convert circle coordinates
+        x0, y0 = annotation.get("x0", 0), annotation.get("y0", 0)
+        x1, y1 = annotation.get("x1", 0), annotation.get("y1", 0)
+        
+        # Calculate radius from the two points
+        radius = ((x1 - x0)**2 + (y1 - y0)**2)**0.5
+        
+        return {
+            "type": "circle",
+            "center": (x0 - x_offset, y0 - y_offset),
+            "radius": radius
+        }
+    
+    elif annotation.get("type") == "rect":
+        # Convert rectangle coordinates
+        x0, y0 = annotation.get("x0", 0), annotation.get("y0", 0)
+        x1, y1 = annotation.get("x1", 0), annotation.get("y1", 0)
+        
+        return {
+            "type": "rect",
+            "bbox": (x0 - x_offset, y0 - y_offset, x1 - x_offset, y1 - y_offset)
+        }
+    
+    return None
+
+
+def draw_annotation_into_slice(slice_array, annotation_data, pixel_value):
+    """
+    Draw an annotation into a 2D slice array (256x256) using PIL.
+    """
+    # Create a PIL image from the slice
+    pil_image = Image.fromarray(slice_array, mode='L')
+    draw = ImageDraw.Draw(pil_image)
+    
+    if annotation_data["type"] == "path":
+        # Draw filled polygon from path coordinates
+        coords = annotation_data["coords"]
+        if len(coords) >= 3:  # Need at least 3 points for a polygon
+            # Flatten coordinates for PIL: [(x1,y1), (x2,y2)] -> [x1,y1,x2,y2]
+            flattened = [coord for point in coords for coord in point]
+            draw.polygon(flattened, fill=pixel_value)
+    
+    elif annotation_data["type"] == "circle":
+        # Draw filled circle
+        center_x, center_y = annotation_data["center"]
+        radius = annotation_data["radius"]
+        
+        # Calculate bounding box for the circle
+        x0 = center_x - radius
+        y0 = center_y - radius
+        x1 = center_x + radius
+        y1 = center_y + radius
+        
+        draw.ellipse([x0, y0, x1, y1], fill=pixel_value)
+    
+    elif annotation_data["type"] == "rect":
+        # Draw filled rectangle
+        x0, y0, x1, y1 = annotation_data["bbox"]
+        draw.rectangle([x0, y0, x1, y1], fill=pixel_value)
+    
+    # Convert back to numpy array
+    return np.array(pil_image)
+
+
+def annotation_within_subvolume_bounds(annotation, box):
+    """
+    Check if an annotation falls within the subvolume bounds.
+    """
+    x_min, x_max = box['x_start'], box['x_end']
+    y_min, y_max = box['y_start'], box['y_end']
+    
+    print(f"        Checking bounds: annotation type={annotation.get('type')}")
+    print(f"        Subvolume bounds: x=[{x_min}, {x_max}], y=[{y_min}, {y_max}]")
+    
+    if annotation.get("type") == "path":
+        # For freeform paths, check if any point is within bounds
+        path = annotation.get("path", "")
+        if path:
+            coords = parse_svg_path_to_coords(path)
+            print(f"        Path has {len(coords)} coordinates")
+            for i, (x, y) in enumerate(coords[:5]):  # Check first 5 points
+                within_bounds = x_min <= x <= x_max and y_min <= y <= y_max
+                print(f"        Point {i}: ({x:.1f}, {y:.1f}) - {'IN' if within_bounds else 'OUT'}")
+                if within_bounds:
+                    return True
+            print(f"        No path points within bounds")
+            return False
+    
+    elif annotation.get("type") == "circle":
+        # Check if circle center is within bounds
+        x0, y0 = annotation.get("x0", 0), annotation.get("y0", 0)
+        print(f"        Circle center: ({x0:.1f}, {y0:.1f})")
+        within_bounds = x_min <= x0 <= x_max and y_min <= y0 <= y_max
+        print(f"        Circle within bounds: {within_bounds}")
+        return within_bounds
+    
+    elif annotation.get("type") == "rect":
+        # Check if rectangle overlaps with subvolume bounds
+        rect_x0, rect_y0 = annotation.get("x0", 0), annotation.get("y0", 0)
+        rect_x1, rect_y1 = annotation.get("x1", 0), annotation.get("y1", 0)
+        print(f"        Rectangle: ({rect_x0:.1f}, {rect_y0:.1f}) to ({rect_x1:.1f}, {rect_y1:.1f})")
+        
+        # Check for overlap
+        overlaps = not (rect_x1 < x_min or rect_x0 > x_max or rect_y1 < y_min or rect_y0 > y_max)
+        print(f"        Rectangle overlaps: {overlaps}")
+        return overlaps
+    
+    print(f"        Unknown annotation type: {annotation.get('type')}")
+    return False
+
 
 # TODO - temporary local file path and user for annotation saving and exporting
 EXPORT_FILE_PATH = os.getenv("EXPORT_FILE_PATH", "exported_annotation_data.json")
@@ -1684,120 +1828,660 @@ def annotation_within_subvolume_bounds(annotation, box):
 
 
 @callback(
+    Output({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data", allow_duplicate=True),
     Output("notifications-container", "children", allow_duplicate=True),
     Input("train-subvolumes-btn", "n_clicks"),
-    State({"type": "annotation-class-store", "index": ALL}, "data"),
     State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    State({"type": "annotation-class-store", "index": ALL}, "data"),
     prevent_initial_call=True,
 )
-def extract_subvolume_annotations(
-    n_clicks,
-    all_annotation_class_store,
-    all_subvolume_stores,
-):
+def create_subvolume_training_volumes(n_clicks, all_subvolume_stores, all_annotation_class_store):
     """
-    Step 1: Extract and log all annotations that fall within defined subvolumes.
+    Create 3D training volumes (256x256x256) of zeros for each subvolume that has a box defined,
+    and extract annotations that fall within subvolume bounds.
+    Store the volume directly in the subvolume store under 'training_volume'.
     """
-    print("=== EXTRACTING SUBVOLUME ANNOTATIONS ===")
+    print("=== CREATE SUBVOLUME TRAINING VOLUMES & EXTRACT ANNOTATIONS ===")
     
     if not n_clicks:
         raise PreventUpdate
     
-    print(f"Button clicked {n_clicks} times")
-    print(f"Number of annotation classes: {len(all_annotation_class_store) if all_annotation_class_store else 0}")
-    print(f"Number of subvolumes: {len(all_subvolume_stores) if all_subvolume_stores else 0}")
-    
-    if not all_annotation_class_store:
-        print("ERROR: No annotation classes found")
-        return generate_notification_bg_icon_col("No annotation classes found", "red", "mdi:alert")
-    
     if not all_subvolume_stores:
         print("ERROR: No subvolumes found")
-        return generate_notification_bg_icon_col("No subvolumes found", "red", "mdi:alert")
+        return no_update, generate_notification_bg_icon_col(
+            "No subvolumes found", "red", "mdi:alert"
+        )
+    
+    print(f"Processing {len(all_subvolume_stores)} subvolumes...")
     
     # Log annotation class details
-    print("\n--- ANNOTATION CLASSES ---")
-    for i, class_store in enumerate(all_annotation_class_store):
-        class_id = class_store.get('class_id', 'unknown')
-        class_name = class_store.get('label', 'unknown')
-        class_color = class_store.get('color', 'unknown')
-        annotations = class_store.get("annotations", {})
-        print(f"Class {i}: ID={class_id}, Name='{class_name}', Color={class_color}")
-        print(f"  Has annotations on {len(annotations)} slices: {list(annotations.keys())[:5]}{'...' if len(annotations) > 5 else ''}")
+    if all_annotation_class_store:
+        print("\n--- ANNOTATION CLASSES ---")
+        for i, class_store in enumerate(all_annotation_class_store):
+            class_id = class_store.get('class_id', 'unknown')
+            class_name = class_store.get('label', 'unknown')
+            class_color = class_store.get('color', 'unknown')
+            annotations = class_store.get("annotations", {})
+            print(f"Class {i}: ID={class_id}, Name='{class_name}', Color={class_color}")
+            print(f"  Has annotations on {len(annotations)} slices: {list(annotations.keys())[:5]}{'...' if len(annotations) > 5 else ''}")
     
+    updated_subvolume_stores = []
+    volumes_created = 0
     total_annotations_found = 0
     
-    for subvolume_idx, subvolume_store in enumerate(all_subvolume_stores):
-        print(f"\n=== PROCESSING SUBVOLUME {subvolume_idx + 1}/{len(all_subvolume_stores)} ===")
+    for i, subvolume_store in enumerate(all_subvolume_stores):
+        subvolume_label = subvolume_store.get("subvolume_label", f"subvolume_{i}")
+        subvolume_id = subvolume_store.get("subvolume_id", f"unknown_{i}")
+        
+        print(f"\nProcessing subvolume {i+1}/{len(all_subvolume_stores)}: '{subvolume_label}' (ID: {subvolume_id})")
+        
+        # Create a copy of the store to modify
+        updated_store = subvolume_store.copy()
         
         if not subvolume_store.get("box"):
-            print(f"SKIPPING: No box defined for subvolume {subvolume_store.get('subvolume_label', 'unknown')}")
+            print(f"  SKIPPING: No box defined for subvolume '{subvolume_label}'")
+            updated_subvolume_stores.append(updated_store)
             continue
         
         box = subvolume_store["box"]
-        subvolume_label = subvolume_store.get("subvolume_label", "unknown")
-        subvolume_id = subvolume_store.get("subvolume_id", "unknown")
+        print(f"  Box: X={box['x_start']}-{box['x_end']}, Y={box['y_start']}-{box['y_end']}, Z={box['top_slice']}-{box['bottom_slice']}")
         
-        print(f"Subvolume: '{subvolume_label}' (ID: {subvolume_id})")
-        print(f"Box coordinates:")
-        print(f"  X: {box['x_start']} to {box['x_end']} (width: {box['x_end'] - box['x_start']})")
-        print(f"  Y: {box['y_start']} to {box['y_end']} (height: {box['y_end'] - box['y_start']})")
-        print(f"  Z: {box['top_slice']} to {box['bottom_slice']} (depth: {box['bottom_slice'] - box['top_slice'] + 1})")
+        # Create 3D volume of zeros (256x256x256, uint8 for memory efficiency)
+        try:
+            volume_shape = (256, 256, 256)
+            training_volume = np.zeros(volume_shape, dtype=np.uint8)
+            
+            print(f"  Created training volume:")
+            print(f"    Shape: {training_volume.shape}")
+            print(f"    Data type: {training_volume.dtype}")
+            print(f"    Memory usage: {training_volume.nbytes / (1024*1024):.2f} MB")
+            print(f"    Initial non-zero elements: {np.count_nonzero(training_volume)}")
+            
+            volumes_created += 1
+            
+            print(f"  ✓ Training volume created for '{subvolume_label}'")
+            
+        except Exception as e:
+            print(f"  ERROR creating volume for '{subvolume_label}': {str(e)}")
+            updated_subvolume_stores.append(updated_store)
+            continue
         
-        subvolume_annotations = 0
-        
-        # Check each annotation class
-        for class_idx, class_store in enumerate(all_annotation_class_store):
-            class_name = class_store.get("label", "unknown")
-            class_id = class_store.get("class_id", "unknown")
-            class_annotations = class_store.get("annotations", {})
+        # Extract and draw annotations for this subvolume
+        if all_annotation_class_store:
+            subvolume_annotations = 0
+            annotations_drawn = 0
             
-            print(f"\n  --- CLASS: {class_name} (ID: {class_id}) ---")
-            print(f"  Total slices with annotations: {len(class_annotations)}")
+            print(f"  Drawing annotations into volume...")
             
-            class_subvolume_annotations = 0
-            slices_in_subvolume = 0
-            
-            # Check each slice in the subvolume Z range
-            for z_slice in range(box['top_slice'], box['bottom_slice'] + 1):
-                slice_key = str(z_slice)
+            # Check each annotation class
+            for class_idx, class_store in enumerate(all_annotation_class_store):
+                class_name = class_store.get("label", "unknown")
+                class_id = class_store.get("class_id", "unknown")
+                class_annotations = class_store.get("annotations", {})
+                pixel_value = class_idx + 1  # Background=0, Class1=1, Class2=2, etc.
                 
-                if slice_key in class_annotations:
-                    slice_annotations = class_annotations[slice_key]
-                    slices_in_subvolume += 1
-                    print(f"    Slice {z_slice}: {len(slice_annotations)} total annotations")
+                print(f"    --- CLASS: {class_name} (pixel value={pixel_value}) ---")
+                
+                class_subvolume_annotations = 0
+                class_annotations_drawn = 0
+                
+                # Check each slice in the subvolume Z range
+                for z_idx in range(256):
+                    global_slice = box['top_slice'] + z_idx
+                    slice_key = str(global_slice)
                     
-                    # Check which annotations fall within subvolume XY bounds
-                    annotations_in_bounds = 0
-                    for ann_idx, annotation in enumerate(slice_annotations):
-                        print(f"      --- Annotation {ann_idx + 1}/{len(slice_annotations)} ---")
-                        if annotation_within_subvolume_bounds(annotation, box):
-                            annotations_in_bounds += 1
-                            print(f"      RESULT: IN BOUNDS ✓")
-                        else:
-                            print(f"      RESULT: OUT OF BOUNDS ✗")
-                    
-                    class_subvolume_annotations += annotations_in_bounds
-                    if annotations_in_bounds > 0:
-                        print(f"    --> {annotations_in_bounds} annotations within subvolume bounds")
-                    else:
-                        print(f"    --> No annotations within bounds")
+                    if slice_key in class_annotations:
+                        slice_annotations = class_annotations[slice_key]
+                        
+                        # Process annotations for this slice
+                        slice_annotations_drawn = 0
+                        for annotation in slice_annotations:
+                            if annotation_within_subvolume_bounds(annotation, box):
+                                class_subvolume_annotations += 1
+                                
+                                # Convert annotation to subvolume coordinates
+                                annotation_data = convert_annotation_to_subvolume_coords(annotation, box)
+                                
+                                if annotation_data:
+                                    # Draw annotation into this slice of the volume
+                                    try:
+                                        current_slice = training_volume[z_idx, :, :]
+                                        updated_slice = draw_annotation_into_slice(current_slice, annotation_data, pixel_value)
+                                        training_volume[z_idx, :, :] = updated_slice
+                                        slice_annotations_drawn += 1
+                                        class_annotations_drawn += 1
+                                        annotations_drawn += 1
+                                    except Exception as e:
+                                        print(f"        ERROR drawing annotation: {str(e)}")
+                        
+                        if slice_annotations_drawn > 0:
+                            print(f"      Slice {global_slice} (z_idx={z_idx}): Drew {slice_annotations_drawn} annotations")
+                
+                if class_annotations_drawn > 0:
+                    print(f"    Class '{class_name}' total: {class_subvolume_annotations} found, {class_annotations_drawn} drawn")
+                
+                subvolume_annotations += class_subvolume_annotations
             
-            print(f"  Class '{class_name}' summary:")
-            print(f"    Slices in subvolume range: {slices_in_subvolume}")
-            print(f"    Total annotations in subvolume: {class_subvolume_annotations}")
-            subvolume_annotations += class_subvolume_annotations
+            # Final volume statistics
+            final_nonzero = np.count_nonzero(training_volume)
+            unique_values = np.unique(training_volume)
+            
+            print(f"  Final volume statistics:")
+            print(f"    Non-zero elements: {final_nonzero}")
+            print(f"    Unique pixel values: {unique_values}")
+            print(f"    Annotations found: {subvolume_annotations}")
+            print(f"    Annotations drawn: {annotations_drawn}")
+            
+            total_annotations_found += subvolume_annotations
+            
+            # Store the populated volume (convert to list for JSON serialization)
+            print(f"  Storing volume in subvolume data...")
+            updated_store["training_volume"] = training_volume.tolist()
+            updated_store["annotations_drawn"] = annotations_drawn
+            updated_store["volume_stats"] = {
+                "nonzero_elements": int(final_nonzero),
+                "unique_values": unique_values.tolist()
+            }
+            
+            print(f"  Subvolume '{subvolume_label}' COMPLETE: {subvolume_annotations} annotations, {annotations_drawn} drawn")
+        else:
+            # No annotations to draw, just store the empty volume
+            updated_store["training_volume"] = training_volume.tolist()
+            updated_store["annotations_drawn"] = 0
         
-        print(f"\nSubvolume '{subvolume_label}' TOTAL: {subvolume_annotations} annotations")
-        total_annotations_found += subvolume_annotations
+        updated_subvolume_stores.append(updated_store)
     
-    print(f"\n=== FINAL SUMMARY ===")
+    print(f"\n=== SUMMARY ===")
+    print(f"Successfully created {volumes_created} training volumes")
     print(f"Total annotations found across all subvolumes: {total_annotations_found}")
+    print(f"Total subvolumes processed: {len(all_subvolume_stores)}")
     
-    return generate_notification_bg_icon_col(
-        f"Found {total_annotations_found} annotations in subvolumes - check console for details", 
-        "blue", 
-        "mdi:information"
+    notification_message = f"Created {volumes_created} training volumes (256³) and found {total_annotations_found} annotations"
+    notification_color = "green" if volumes_created > 0 else "orange"
+    
+    return updated_subvolume_stores, generate_notification_bg_icon_col(
+        notification_message, notification_color, "mdi:cube-outline"
     )
+
+
+@callback(
+    Output("notifications-container", "children", allow_duplicate=True),
+    Input("start-training-btn", "n_clicks"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
+    State({"type": "annotation-class-store", "index": ALL}, "data"),
+    State("project-name-src", "value"),
+    prevent_initial_call=True,
+)
+def start_prefect_training_flow(n_clicks, all_subvolume_stores, all_annotation_class_store, project_name):
+    """
+    Send training volumes and metadata to Prefect worker to start training flow.
+    """
+    print("=== STARTING PREFECT TRAINING FLOW ===")
+    print(f"Button clicked: {n_clicks}")
+    print(f"Subvolumes received: {len(all_subvolume_stores) if all_subvolume_stores else 0}")
+    print(f"Annotation classes received: {len(all_annotation_class_store) if all_annotation_class_store else 0}")
+    
+    if not n_clicks:
+        print("No button clicks detected - preventing update")
+        raise PreventUpdate
+    
+    if not all_subvolume_stores:
+        print("ERROR: No subvolumes found")
+        return generate_notification_bg_icon_col(
+            "No subvolumes found", "red", "mdi:alert"
+        )
+    
+    if not all_annotation_class_store:
+        print("ERROR: No annotation classes found")
+        return generate_notification_bg_icon_col(
+            "No annotation classes found", "red", "mdi:alert"
+        )
+    
+    # Prepare training data for Prefect
+    training_datasets = []
+    class_mapping = {}
+    
+    print("\n--- PREPARING CLASS MAPPING ---")
+    # Create class mapping
+    for i, class_store in enumerate(all_annotation_class_store):
+        class_id = class_store.get("class_id", i)
+        pixel_value = i + 1  # Background=0, classes start from 1
+        class_name = class_store.get("label", f"class_{i}")
+        class_color = class_store.get("color", "#000000")
+        
+        class_mapping[pixel_value] = {
+            "class_id": class_id,
+            "class_name": class_name,
+            "class_color": class_color
+        }
+        
+        print(f"  Class {i}: pixel_value={pixel_value}, name='{class_name}', color={class_color}")
+    
+    print(f"\nClass mapping complete: {len(class_mapping)} classes")
+    print(f"Full class mapping: {class_mapping}")
+    
+    print("\n--- COLLECTING SUBVOLUME TRAINING DATA ---")
+    # Collect subvolume training data
+    total_annotations_across_all = 0
+    
+    for i, subvolume_store in enumerate(all_subvolume_stores):
+        subvolume_label = subvolume_store.get("subvolume_label", f"unknown_{i}")
+        subvolume_id = subvolume_store.get("subvolume_id", f"unknown_{i}")
+        
+        print(f"\nProcessing subvolume {i+1}/{len(all_subvolume_stores)}: '{subvolume_label}' (ID: {subvolume_id})")
+        
+        if "training_volume" not in subvolume_store:
+            print(f"  SKIPPING: No training volume found for '{subvolume_label}'")
+            print(f"  Available keys: {list(subvolume_store.keys())}")
+            continue
+        
+        training_volume = subvolume_store["training_volume"]  # Already a list
+        box = subvolume_store.get("box", {})
+        annotations_drawn = subvolume_store.get("annotations_drawn", 0)
+        volume_stats = subvolume_store.get("volume_stats", {})
+        
+        print(f"  Training volume type: {type(training_volume)}")
+        if isinstance(training_volume, list):
+            print(f"  Volume list length: {len(training_volume)}")
+            if len(training_volume) > 0:
+                print(f"  First slice type: {type(training_volume[0])}")
+                if isinstance(training_volume[0], list) and len(training_volume[0]) > 0:
+                    print(f"  First row type: {type(training_volume[0][0])}")
+                    if isinstance(training_volume[0][0], list):
+                        print(f"  Volume shape inferred: {len(training_volume)}x{len(training_volume[0])}x{len(training_volume[0][0])}")
+        
+        print(f"  Box coordinates: {box}")
+        print(f"  Annotations drawn: {annotations_drawn}")
+        print(f"  Volume stats: {volume_stats}")
+        
+        # Check if this subvolume has annotations
+        if annotations_drawn > 0:
+            print(f"  ✓ Including '{subvolume_label}' - has {annotations_drawn} annotations")
+            
+            dataset = {
+                "subvolume_id": str(subvolume_id),
+                "subvolume_label": str(subvolume_label),
+                "volume_data": training_volume,  # List of lists (256x256x256)
+                "volume_shape": [256, 256, 256],
+                "volume_dtype": "uint8",
+                "box_coordinates": box,
+                "annotations_count": int(annotations_drawn),
+                "volume_stats": volume_stats,
+                "metadata": {
+                    "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "source": "mlex_highres_segmentation"
+                }
+            }
+            
+            training_datasets.append(dataset)
+            total_annotations_across_all += annotations_drawn
+            
+            print(f"  Dataset prepared for '{subvolume_label}':")
+            print(f"    Volume data size: {len(str(training_volume))} characters")
+            print(f"    Annotations: {annotations_drawn}")
+            print(f"    Box: {box}")
+            
+        else:
+            print(f"  SKIPPING: '{subvolume_label}' has no annotations drawn")
+    
+    if not training_datasets:
+        print("\nERROR: No training datasets prepared")
+        print("This usually means:")
+        print("  - No subvolumes have training volumes")
+        print("  - No annotations were drawn into volumes")
+        print("  - 'Train Subvolumes' button may not have been clicked first")
+        
+        return generate_notification_bg_icon_col(
+            "No training data found - click 'Train Subvolumes' first to generate volumes", 
+            "red", 
+            "mdi:alert"
+        )
+    
+    print(f"\n--- TRAINING DATASETS SUMMARY ---")
+    print(f"Total datasets prepared: {len(training_datasets)}")
+    print(f"Total annotations across all datasets: {total_annotations_across_all}")
+    
+    for i, dataset in enumerate(training_datasets):
+        print(f"  Dataset {i+1}: '{dataset['subvolume_label']}' - {dataset['annotations_count']} annotations")
+    
+    # Extract and save raw image subvolumes as multilayered TIFF files
+    print(f"\n--- EXTRACTING RAW IMAGE SUBVOLUMES ---")
+    
+    if not project_name:
+        print("WARNING: No project name provided - cannot extract raw image data")
+        raw_image_files = []
+    else:
+        raw_image_files = []
+        
+        try:
+            # Get the raw image data from Tiled
+            raw_data_sequence = tiled_datasets.get_data_sequence_by_name(project_name)
+            if raw_data_sequence is None:
+                print(f"ERROR: Could not access raw data for project '{project_name}'")
+                raw_image_files = []
+            else:
+                print(f"Raw data sequence shape: {raw_data_sequence.shape}")
+                
+                # Create directory for storing TIFF files
+                tiff_dir = "/tmp/training_raw_subvolumes"
+                os.makedirs(tiff_dir, exist_ok=True)
+                
+                for dataset in training_datasets:
+                    subvolume_label = dataset['subvolume_label']
+                    box = dataset['box_coordinates']
+                    
+                    print(f"  Extracting raw subvolume for '{subvolume_label}'...")
+                    print(f"    Box: X={box['x_start']}-{box['x_end']}, Y={box['y_start']}-{box['y_end']}, Z={box['top_slice']}-{box['bottom_slice']}")
+                    
+                    try:
+                        # Extract 256x256x256 subvolume from raw data
+                        z_start = box['top_slice']
+                        z_end = min(z_start + 256, raw_data_sequence.shape[0])  # Ensure we don't exceed data bounds
+                        x_start = box['x_start']
+                        x_end = box['x_end']
+                        y_start = box['y_start'] 
+                        y_end = box['y_end']
+                        
+                        # Extract the subvolume (Z, Y, X ordering typically)
+                        raw_subvolume = raw_data_sequence[z_start:z_end, y_start:y_end, x_start:x_end]
+                        
+                        # Convert to numpy array for processing
+                        raw_subvolume = np.array(raw_subvolume)
+                        
+                        print(f"    Extracted subvolume shape: {raw_subvolume.shape}")
+                        print(f"    Data type: {raw_subvolume.dtype}")
+                        
+                        # Save as multilayered TIFF
+                        timestamp = int(time.time())
+                        tiff_filename = f"raw_subvolume_{subvolume_label}_{timestamp}.tiff"
+                        tiff_filepath = os.path.join(tiff_dir, tiff_filename)
+                        
+                        # Save with tifffile - it handles multilayered TIFF automatically
+                        tifffile.imwrite(tiff_filepath, raw_subvolume, photometric='minisblack')
+                        
+                        print(f"    Saved raw subvolume to: {tiff_filepath}")
+                        print(f"    File size: {os.path.getsize(tiff_filepath) / (1024*1024):.2f} MB")
+                        
+                        # Add file info to dataset
+                        dataset['raw_subvolume_tiff'] = {
+                            'filepath': tiff_filepath,
+                            'filename': tiff_filename,
+                            'shape': raw_subvolume.shape,
+                            'dtype': str(raw_subvolume.dtype),
+                            'file_size_mb': os.path.getsize(tiff_filepath) / (1024*1024)
+                        }
+                        
+                        raw_image_files.append(tiff_filepath)
+                        
+                    except Exception as e:
+                        print(f"    ERROR extracting raw subvolume for '{subvolume_label}': {str(e)}")
+                        dataset['raw_subvolume_tiff'] = None
+                        
+        except Exception as e:
+            print(f"ERROR accessing raw data: {str(e)}")
+            raw_image_files = []
+    
+    print(f"Raw image extraction complete. Created {len(raw_image_files)} TIFF files.")
+
+    # Prepare Prefect flow parameters
+    flow_parameters = {
+        "training_datasets": training_datasets,
+        "class_mapping": class_mapping,
+        "training_config": {
+            "model_type": "segmentation",
+            "volume_shape": [256, 256, 256],
+            "num_classes": len(class_mapping),
+            "background_class": 0,
+            "epochs": 100,  # Default - can be made configurable
+            "batch_size": 4,
+            "learning_rate": 0.001,
+            "optimizer": "adam",
+            "loss_function": "sparse_categorical_crossentropy"
+        },
+        "metadata": {
+            "total_subvolumes": len(training_datasets),
+            "total_annotations": total_annotations_across_all,
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "source_application": "mlex_highres_segmentation",
+            "training_request_id": f"train_{int(time.time())}",
+            "project_name": project_name,
+            "training_system": os.getenv("TRAINING_SYSTEM", "volseg"),  # Default to volseg
+            "raw_image_files": {
+                "count": len(raw_image_files),
+                "files": raw_image_files,
+                "storage_directory": "/tmp/training_raw_subvolumes"
+            }
+        }
+    }
+    
+    print(f"\n--- FLOW PARAMETERS PREPARED ---")
+    print(f"Training datasets: {len(flow_parameters['training_datasets'])}")
+    print(f"Class mapping: {flow_parameters['class_mapping']}")
+    print(f"Training config: {flow_parameters['training_config']}")
+    print(f"Metadata: {flow_parameters['metadata']}")
+    print(f"Raw image files: {len(raw_image_files)} TIFF files created")
+    
+    # Calculate payload size for debugging
+    payload_str = str(flow_parameters)
+    payload_size_mb = len(payload_str) / (1024 * 1024)
+    print(f"Payload size: {len(payload_str)} characters ({payload_size_mb:.2f} MB)")
+    
+    if payload_size_mb > 10:
+        print(f"WARNING: Large payload size ({payload_size_mb:.2f} MB) - may cause timeout")
+    
+    # Send to Prefect worker
+    print(f"\n--- SENDING TO PREFECT WORKER ---")
+    try:
+        # Configuration for Prefect (adjust these URLs/IDs for your setup)
+        prefect_host = os.getenv("PREFECT_HOST", "prefect")  # Use service name for Docker network
+        prefect_port = os.getenv("PREFECT_PORT", "4200")
+        deployment_name = os.getenv("TRAINING_DEPLOYMENT_NAME", "launch_podman")
+        
+        print(f"Prefect configuration:")
+        print(f"  Host: {prefect_host}")
+        print(f"  Port: {prefect_port}")
+        print(f"  Deployment name: {deployment_name}")
+        
+        # First, look up the deployment ID by name
+        print(f"Looking up deployment ID for: {deployment_name}")
+        deployments_list_url = f"http://{prefect_host}:{prefect_port}/api/deployments/filter"
+        
+        deployments_response = requests.post(
+            deployments_list_url,
+            json={},
+            timeout=30,
+            headers={"Content-Type": "application/json"}
+        )
+        
+        if deployments_response.status_code != 200:
+            raise Exception(f"Failed to list deployments: {deployments_response.status_code} - {deployments_response.text}")
+        
+        deployments = deployments_response.json()
+        deployment_id = None
+        
+        for deployment in deployments:
+            if deployment.get("name") == deployment_name:
+                deployment_id = deployment.get("id")
+                break
+        
+        if deployment_id is None:
+            available_deployments = [d.get("name") for d in deployments]
+            raise Exception(f"Deployment '{deployment_name}' not found. Available deployments: {available_deployments}")
+        
+        print(f"  Found deployment ID: {deployment_id}")
+        
+        prefect_url = f"http://{prefect_host}:{prefect_port}/api/deployments/{deployment_id}/create_flow_run"
+        print(f"  Full URL: {prefect_url}")
+        
+        # Determine training system and configure container parameters
+        training_system = flow_parameters["metadata"].get("training_system", "volseg")
+        
+        if training_system == "volseg":
+            # Configure for mlex_volseg container
+            podman_params = {
+                "image_name": "localhost/mlex_volseg",
+                "image_tag": "latest", 
+                "command": "/run.sh",  # Uses our smart run script
+                "volumes": [
+                    "/tmp/training_raw_subvolumes:/tmp/training_raw_subvolumes:ro"  # Mount the TIFF files
+                ],
+                "network": "mlex_net",
+                "env_vars": {},
+                "params": flow_parameters
+            }
+            
+            payload = {
+                "name": f"volseg_training_{int(time.time())}",
+                "parameters": {
+                    "podman_params": podman_params
+                }
+            }
+            print(f"Configured for mlex_volseg training with container: {podman_params['image_name']}:{podman_params['image_tag']}")
+            
+        else:
+            # Default/legacy training system
+            payload = {
+                "name": f"subvolume_training_{int(time.time())}",
+                "parameters": flow_parameters
+            }
+            print(f"Configured for default training system")
+        
+        print(f"\nSending POST request to Prefect...")
+        print(f"Request payload keys: {list(payload.keys())}")
+        print(f"Request name: {payload['name']}")
+        print(f"Deployment: {deployment_name}")
+        print(f"Training system: {training_system}")
+        
+        # Make the request with timeout
+        response = requests.post(
+            prefect_url, 
+            json=payload, 
+            timeout=60,  # 60 second timeout
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            }
+        )
+        
+        print(f"Response received:")
+        print(f"  Status code: {response.status_code}")
+        print(f"  Headers: {dict(response.headers)}")
+        print(f"  Response size: {len(response.text)} characters")
+        
+        if response.status_code == 201:
+            try:
+                flow_run_data = response.json()
+                flow_run_id = flow_run_data.get("id", "unknown")
+                flow_run_name = flow_run_data.get("name", "unknown")
+                
+                print(f"✓ SUCCESS: Prefect flow started!")
+                print(f"  Flow run ID: {flow_run_id}")
+                print(f"  Flow run name: {flow_run_name}")
+                print(f"  Deployment: {deployment_name}")
+                print(f"  Full response: {flow_run_data}")
+                
+                return generate_notification_bg_icon_col(
+                    f"Training started! Flow: {flow_run_name[:30]}... | {len(training_datasets)} volumes sent", 
+                    "green", 
+                    "mdi:rocket-launch"
+                )
+                
+            except json.JSONDecodeError as e:
+                print(f"✓ Flow started but response parsing failed: {str(e)}")
+                print(f"Raw response: {response.text}")
+                
+                return generate_notification_bg_icon_col(
+                    f"Training started! {len(training_datasets)} volumes sent to Prefect", 
+                    "green", 
+                    "mdi:rocket-launch"
+                )
+                
+        elif response.status_code == 404:
+            error_msg = f"Prefect deployment not found (404) - check deployment name: {deployment_name}"
+            print(f"✗ ERROR: {error_msg}")
+            print(f"Response: {response.text}")
+            
+            return generate_notification_bg_icon_col(
+                f"Prefect deployment 'launch_podman' not found - check configuration", 
+                "red", 
+                "mdi:alert"
+            )
+            
+        elif response.status_code == 422:
+            error_msg = f"Invalid request parameters (422)"
+            print(f"✗ ERROR: {error_msg}")
+            print(f"Response: {response.text}")
+            
+            try:
+                error_details = response.json()
+                print(f"Error details: {error_details}")
+            except:
+                pass
+            
+            return generate_notification_bg_icon_col(
+                f"Invalid training parameters - check data format", 
+                "red", 
+                "mdi:alert"
+            )
+            
+        else:
+            error_msg = f"HTTP {response.status_code}: {response.text}"
+            print(f"✗ ERROR: Prefect flow start failed")
+            print(f"  Status: {response.status_code}")
+            print(f"  Response: {response.text}")
+            
+            return generate_notification_bg_icon_col(
+                f"Training start failed: HTTP {response.status_code}", 
+                "red", 
+                "mdi:alert"
+            )
+            
+    except requests.exceptions.ConnectionError as e:
+        error_msg = f"Cannot connect to Prefect server at {prefect_url}"
+        print(f"✗ CONNECTION ERROR: {error_msg}")
+        print(f"  Exception: {str(e)}")
+        print(f"  Check if Prefect server is running and accessible")
+        
+        return generate_notification_bg_icon_col(
+            f"Cannot connect to Prefect server - check if it's running", 
+            "orange", 
+            "mdi:connection"
+        )
+        
+    except requests.exceptions.Timeout as e:
+        error_msg = f"Request timeout after 60 seconds"
+        print(f"✗ TIMEOUT ERROR: {error_msg}")
+        print(f"  Exception: {str(e)}")
+        print(f"  Large payload may have caused timeout")
+        
+        return generate_notification_bg_icon_col(
+            f"Request timeout - payload may be too large", 
+            "orange", 
+            "mdi:clock-alert"
+        )
+        
+    except requests.exceptions.RequestException as e:
+        error_msg = f"Request error: {str(e)}"
+        print(f"✗ REQUEST ERROR: {error_msg}")
+        print(f"  Exception type: {type(e).__name__}")
+        
+        return generate_notification_bg_icon_col(
+            f"Failed to send to Prefect: {str(e)[:50]}...", 
+            "orange", 
+            "mdi:alert"
+        )
+        
+    except Exception as e:
+        error_msg = f"Unexpected error: {str(e)}"
+        print(f"✗ UNEXPECTED ERROR: {error_msg}")
+        print(f"  Exception type: {type(e).__name__}")
+        import traceback
+        print(f"  Traceback: {traceback.format_exc()}")
+        
+        return generate_notification_bg_icon_col(
+            f"Training start failed: {str(e)[:50]}...", 
+            "red", 
+            "mdi:alert"
+        )
 
 

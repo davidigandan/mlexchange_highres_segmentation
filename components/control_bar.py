@@ -557,6 +557,14 @@ def layout():
                                         ),
                                         dmc.Space(h=10),
                                         dmc.Button(
+                                            "Start Training",
+                                            id="start-training-btn",
+                                            variant="filled",
+                                            color="green",
+                                            style={"width": "100%"},
+                                        ),
+                                        dmc.Space(h=10),
+                                        dmc.Button(
                                             "Clear all subvolumes",
                                             id="clear-all-subvolumes",
                                             variant="outline",
