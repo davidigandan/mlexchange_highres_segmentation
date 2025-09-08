@@ -722,13 +722,14 @@ def update_selected_class_style(selected_class, all_annotation_classes):
     Input("rectangle", "n_clicks"),
     Input("pan-and-zoom", "n_clicks"),
     Input("keybind-event-listener", "event"),
+    Input({"type": "arm-subvolume-placement-store", "subvolume_id": ALL}, "data"),
     State("annotation-store", "data"),
     State("generate-annotation-class-modal", "opened"),
     State({"type": "edit-annotation-class-modal", "index": ALL}, "opened"),
     State("control-accordion", "value"),
     State("image-viewer", "figure"),
     State("generate-annotation-subvolume-modal", "opened"), 
-    State({"type": "edit-annotation-subvolume-modal", "subvolume_id": ALL}, "opened"), 
+    State({"type": "edit-annotation-subvolume-modal", "subvolume_id": ALL}, "opened"),
     prevent_initial_call=True,
 )
 def annotation_mode(
@@ -737,6 +738,7 @@ def annotation_mode(
     rect,
     pan_and_zoom,
     keybind_event_listener,
+    subvolume_armed_states,
     annotation_store,
     generate_class_modal_opened,
     edit_class_modal_opened,
@@ -744,11 +746,49 @@ def annotation_mode(
     fig,
     generate_subvolume_modal_opened,
     edit_subvolume_modal_opened,
+    
 ):
     """
     This callback is responsible for changing the annotation mode and the style of the buttons.
     It also accepts keybinds to change the annotation mode.
     """
+
+    # Check if any subvolume placement is armed
+    is_placement_armed = any(subvolume_armed_states) if subvolume_armed_states else False
+    print(f"annotation_mode: is_placement_armed = {is_placement_armed}")
+    
+    # If subvolume placement is armed, override the mode to rectangle and set dragmode to "subvolume-placement"
+    if is_placement_armed:
+        print("Subvolume placement is armed - forcing rectangle mode")
+        patched_figure = Patch()
+        patched_figure["layout"]["dragmode"] = "drawrect"
+        annotation_store["dragmode"] = "subvolume-placement"
+        
+        # Set all buttons to inactive except rectangle
+        active = {"backgroundColor": "#EAECEF"}
+        inactive = {"border": "1px solid white"}
+        styles = {
+            "closed-freeform": inactive,
+            "circle": inactive,
+            "rectangle": active,  # Rectangle is active for subvolume placement
+            "pan-and-zoom": inactive,
+        }
+        
+        notification = generate_notification(
+            "Subvolume placement mode active - draw rectangle to place subvolume", 
+            "orange", 
+            "mdi:target"
+        )
+        
+        return (
+            patched_figure,
+            styles["closed-freeform"],
+            styles["circle"],
+            styles["rectangle"],
+            styles["pan-and-zoom"],
+            annotation_store,
+            notification,
+        )
 
     # trigger can be either one of the four buttons (closed-freeform, circle, rectangle, pan-and-zoom or a key press
     trigger = ctx.triggered_id
@@ -816,7 +856,7 @@ def annotation_mode(
     # disable shape editing when in pan/zoom mode
     # if no shapes have been added yet,
     # none need to be set to not editable
-    if "shapes" in fig["layout"]:
+    if fig and isinstance(fig, dict) and "layout" in fig and "shapes" in fig["layout"]:
         for shape in fig["layout"]["shapes"]:
             shape["editable"] = trigger != "pan-and-zoom"
         patched_figure["layout"]["shapes"] = fig["layout"]["shapes"]

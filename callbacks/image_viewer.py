@@ -414,15 +414,18 @@ clientside_callback(
     ),
     Output("annotation-store", "data", allow_duplicate=True),
     Output("image-viewer", "figure", allow_duplicate=True),
+    Output({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data", allow_duplicate=True),
     Input("image-viewer", "relayoutData"),
     State("image-selection-slider", "value"),
     State("annotation-store", "data"),
     State({"type": "annotation-class-store", "index": ALL}, "data"),
     State("image-viewer", "figure"),
+    State({"type": "arm-subvolume-placement-store", "subvolume_id": ALL}, "data"),
+    State({"type": "annotation-subvolume-store", "subvolume_id": ALL}, "data"),
     prevent_initial_call=True,
 )
 def locally_store_annotations(
-    relayout_data, img_idx, annotation_store, all_annotation_class_store, fig
+    relayout_data, img_idx, annotation_store, all_annotation_class_store, fig, subvolume_armed_states, all_subvolume_stores
 ):
     """
     Upon finishing a relayout event (drawing, modifying, panning or zooming), this function takes the
@@ -431,14 +434,79 @@ def locally_store_annotations(
     """
     img_idx = str(img_idx - 1)
     shapes = []
+    
+    # Check if we're in subvolume placement mode
+    is_placement_armed = any(subvolume_armed_states) if subvolume_armed_states else False
+    is_subvolume_placement_mode = annotation_store.get("dragmode") == "subvolume-placement"
+    
     # Case 1: panning/zooming, no need to update all the class annotation stores
     if "xaxis.range[0]" in relayout_data:
         annotation_store["view"]["xaxis_range_0"] = relayout_data["xaxis.range[0]"]
         annotation_store["view"]["xaxis_range_1"] = relayout_data["xaxis.range[1]"]
         annotation_store["view"]["yaxis_range_0"] = relayout_data["yaxis.range[0]"]
         annotation_store["view"]["yaxis_range_1"] = relayout_data["yaxis.range[1]"]
-        return all_annotation_class_store, annotation_store, dash.no_update
-    # Case 2: A shape is modified, drawn or deleted. Save all the current shapes on the fig layout, which includes new
+        return all_annotation_class_store, annotation_store, dash.no_update, all_subvolume_stores
+    
+    # Case 2: Subvolume placement mode - handle rectangle drawing for subvolume placement
+    if is_placement_armed and is_subvolume_placement_mode:
+        print("=== Subvolume placement mode - processing rectangle ===")
+        if (
+            any(["shapes" in key for key in relayout_data])
+            and "shapes" in fig["layout"].keys()
+        ):
+            shapes = fig["layout"]["shapes"]
+            print(f"Found {len(shapes)} shapes in layout")
+            # If a rectangle was just drawn, convert it to a 256x256 subvolume
+            if shapes:
+                last_shape = shapes[-1]
+                print(f"Last shape type: {last_shape.get('type')}")
+                if last_shape.get("type") == "rect":
+                    print("Processing rectangle for subvolume placement")
+                    # Get rectangle coordinates
+                    x0, y0 = last_shape["x0"], last_shape["y0"]
+                    x1, y1 = last_shape["x1"], last_shape["y1"]
+                    print(f"Rectangle coordinates: x0={x0}, y0={y0}, x1={x1}, y1={y1}")
+                    
+                    # Calculate center of the drawn rectangle
+                    center_x = (x0 + x1) / 2
+                    center_y = (y0 + y1) / 2
+                    print(f"Rectangle center: x={center_x}, y={center_y}")
+                    
+                    # Create 256x256 square centered on the drawn rectangle
+                    half_size = 128  # 256/2
+                    subvolume_x0 = max(0, int(center_x - half_size))
+                    subvolume_y0 = max(0, int(center_y - half_size))
+                    subvolume_x1 = int(center_x + half_size)
+                    subvolume_y1 = int(center_y + half_size)
+                    print(f"Subvolume coordinates: x0={subvolume_x0}, y0={subvolume_y0}, x1={subvolume_x1}, y1={subvolume_y1}")
+                    
+                    # Find which subvolume is armed and update its box
+                    for i, (armed, subvolume_store) in enumerate(zip(subvolume_armed_states, all_subvolume_stores)):
+                        if armed:
+                            print(f"Updating armed subvolume {subvolume_store['subvolume_label']} (ID: {subvolume_store['subvolume_id']})")
+                            # Update the subvolume box coordinates
+                            all_subvolume_stores[i]["box"] = {
+                                "x_start": subvolume_x0,
+                                "y_start": subvolume_y0, 
+                                "x_end": subvolume_x1,
+                                "y_end": subvolume_y1,
+                                "top_slice": int(img_idx),
+                                "bottom_slice": int(img_idx) + 255  # 256 slices total (0-255 relative to top_slice)
+                            }
+                            print(f"Updated subvolume box: {all_subvolume_stores[i]['box']}")
+                            break
+                    
+                    # Clear the temporary rectangle shape
+                    fig = Patch()
+                    fig["layout"]["shapes"] = []
+                    print("Cleared rectangle shape from layout")
+                    return all_annotation_class_store, annotation_store, fig, all_subvolume_stores
+        
+        # If no shape was drawn, just return no updates
+        print("No rectangle drawn, returning no updates")
+        return all_annotation_class_store, annotation_store, dash.no_update, all_subvolume_stores
+    
+    # Case 3: Normal annotation mode - A shape is modified, drawn or deleted. Save all the current shapes on the fig layout, which includes new
     # modified, and deleted shapes.
     if (
         any(["shapes" in key for key in relayout_data])
@@ -471,7 +539,7 @@ def locally_store_annotations(
         if a["is_visible"] and "annotations" in a and img_idx in a["annotations"]:
             all_annotations += a["annotations"][img_idx]
     fig["layout"]["shapes"] = all_annotations
-    return all_annotation_class_store, annotation_store, fig
+    return all_annotation_class_store, annotation_store, fig, all_subvolume_stores
 
 
 @callback(
